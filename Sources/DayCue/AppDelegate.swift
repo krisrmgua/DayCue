@@ -1,0 +1,141 @@
+import AppKit
+import SwiftUI
+import EventKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private var statusItem: NSStatusItem!
+    private let store = CalendarStore()
+    private let popover = NSPopover()
+    private let countdown = CountdownPanelController()
+    private var outsideClickMonitor: Any?
+    private var localClickMonitor: Any?
+    private var cueTimer: Timer?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(handleStatusBarClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.image = NSImage(systemSymbolName: "calendar", accessibilityDescription: "DayCue")
+            button.image?.isTemplate = true
+            button.toolTip = "DayCue"
+        }
+
+        setupPopover()
+        store.start()
+
+        cueTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.tickCue()
+        }
+        // First cue pass after store may have loaded.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.tickCue()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        store.stop()
+        cueTimer?.invalidate()
+        countdown.hide()
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        if let localClickMonitor { NSEvent.removeMonitor(localClickMonitor) }
+    }
+
+    private func setupPopover() {
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentSize = NSSize(width: Theme.popoverWidth, height: 420)
+        popover.animates = true
+
+        let root = PopoverView(store: store, onQuit: { [weak self] in
+            self?.quitApp()
+        })
+        popover.contentViewController = NSHostingController(rootView: root)
+
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            guard let self, self.popover.isShown else { return }
+            self.popover.performClose(nil)
+        }
+
+        localClickMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            if let self,
+               self.popover.isShown,
+               let clicked = event.window,
+               clicked !== self.popover.contentViewController?.view.window,
+               clicked !== self.statusItem.button?.window,
+               clicked.level.rawValue < NSWindow.Level.popUpMenu.rawValue,
+               NSApp.modalWindow == nil {
+                self.popover.performClose(nil)
+            }
+            return event
+        }
+    }
+
+    @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {
+        guard let event = NSApp.currentEvent else {
+            togglePopover()
+            return
+        }
+        if event.type == .rightMouseUp {
+            showContextMenu()
+            return
+        }
+        togglePopover()
+    }
+
+    private func togglePopover() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            Task { await store.refresh() }
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    private func showContextMenu() {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Refresh", action: #selector(refreshNow), keyEquivalent: "r")
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(withTitle: "Quit DayCue", action: #selector(quitApp), keyEquivalent: "q")
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func refreshNow() {
+        Task { await store.refresh() }
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+
+    private func tickCue() {
+        countdown.update(
+            meeting: store.nextCueMeeting,
+            cueMinutes: Prefs.cueMinutesBefore
+        )
+        updateStatusTooltip()
+    }
+
+    private func updateStatusTooltip() {
+        if let next = store.meetings.first(where: { $0.end > Date() }) {
+            let f = DateFormatter()
+            f.timeStyle = .short
+            statusItem.button?.toolTip = "\(next.title) · \(f.string(from: next.start))"
+        } else {
+            statusItem.button?.toolTip = "DayCue — no more meetings today"
+        }
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
