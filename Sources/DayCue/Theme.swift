@@ -15,10 +15,16 @@ enum Theme {
     static let brandCoral = neonOrange
     static let brandAmber = neonYellow
     static let brandTeal = neonTeal
+    /// “Today” label / navigator when viewing the current day.
+    static let todayGreen = neonTeal
     static let muted = Color.secondary
     static let card = Color(nsColor: .controlBackgroundColor)
     static let popoverWidth: CGFloat = 380
 
     static var nsNeonBlue: NSColor { NSColor(calibratedRed: 0.00, green: 0.48, blue: 1.00, alpha: 1) }
     static var nsNeonTeal: NSColor { NSColor(calibratedRed: 0.00, green: 0.90, blue: 0.74, alpha: 1) }
+    /// Cue flash — before meeting start.
+    static var nsFlashOrange: NSColor { NSColor(calibratedRed: 1.00, green: 0.55, blue: 0.00, alpha: 1) }
+    /// Cue flash — meeting in progress.
+    static var nsFlashRed: NSColor { NSColor(calibratedRed: 1.00, green: 0.23, blue: 0.19, alpha: 1) }
 }

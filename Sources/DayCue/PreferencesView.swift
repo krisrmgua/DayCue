@@ -16,6 +16,7 @@ struct PreferencesView: View {
     @State private var alertRepeatCount: Int = Prefs.alertRepeatCount
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
     @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
+    @State private var menuBarIconFlashCue: Bool = Prefs.menuBarIconFlashCue
     @State private var showTimelineZoomIcon: Bool = Prefs.showTimelineZoomIcon
     @State private var enabledByCalendar: [String: Bool] = [:]
     /// Bumps when a color override changes so ColorPicker / Reset refresh.
@@ -28,7 +29,18 @@ struct PreferencesView: View {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     Toggle("White menu bar icon", isOn: $menuBarIconWhite)
-                        .onChange(of: menuBarIconWhite) { Prefs.menuBarIconWhite = $0 }
+                        .onChange(of: menuBarIconWhite) { newValue in
+                            Prefs.menuBarIconWhite = newValue
+                            if !newValue {
+                                menuBarIconFlashCue = false
+                            }
+                        }
+
+                    if menuBarIconWhite {
+                        Toggle("Flash icon with meeting cue", isOn: $menuBarIconFlashCue)
+                            .onChange(of: menuBarIconFlashCue) { Prefs.menuBarIconFlashCue = $0 }
+                            .padding(.leading, 4)
+                    }
 
                     LazyVGrid(columns: iconColumns, spacing: 10) {
                         ForEach(MenuBarIconChoice.allCases) { choice in
@@ -40,7 +52,11 @@ struct PreferencesView: View {
             } header: {
                 Text("Menu bar icon")
             } footer: {
-                Text("White menu bar icon uses the white glyph set. The choices below stay in color so you can tell them apart.")
+                Text(
+                    menuBarIconWhite
+                        ? "White glyph set. Flash turns the menu bar icon orange while the floating cue is up, then red once the meeting has started — and stops when you dismiss the cue. Picker tiles stay in color so you can tell them apart."
+                        : "White menu bar icon uses the white glyph set. The choices below stay in color so you can tell them apart."
+                )
             }
 
             Section {
@@ -219,6 +235,7 @@ struct PreferencesView: View {
             alertRepeatCount = Prefs.alertRepeatCount
             menuBarIcon = Prefs.menuBarIcon
             menuBarIconWhite = Prefs.menuBarIconWhite
+            menuBarIconFlashCue = Prefs.menuBarIconFlashCue
             showTimelineZoomIcon = Prefs.showTimelineZoomIcon
             syncCalendarToggles()
         }

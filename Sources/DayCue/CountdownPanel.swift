@@ -16,6 +16,13 @@ final class CountdownPanelController {
     /// Meeting IDs the user dismissed with the X for this run / until that meeting ends.
     private var dismissedIDs: Set<String> = []
 
+    /// True while the floating cue is on screen (not dismissed / hidden).
+    private(set) var isVisible = false
+    /// True when the shown cue’s meeting has already started.
+    private(set) var meetingHasStarted = false
+    /// Fired when visibility or started-state changes (menu bar flash sync).
+    var onCuePresentationChanged: (() -> Void)?
+
     func update(meeting: Meeting?, cueMinutes: Int) {
         if closeIfPastEnd() {
             // Fall through so a later meeting can still cue if it's in window.
@@ -84,6 +91,7 @@ final class CountdownPanelController {
 
         panel?.orderFrontRegardless()
         ensureEndWatcher()
+        setPresentation(visible: true, started: inProgress)
     }
 
     @discardableResult
@@ -103,6 +111,16 @@ final class CountdownPanelController {
         endWatcher?.invalidate()
         endWatcher = nil
         panel?.orderOut(nil)
+        setPresentation(visible: false, started: false)
+    }
+
+    private func setPresentation(visible: Bool, started: Bool) {
+        let changed = isVisible != visible || meetingHasStarted != started
+        isVisible = visible
+        meetingHasStarted = started
+        if changed {
+            onCuePresentationChanged?()
+        }
     }
 
     private func dismissCurrent() {

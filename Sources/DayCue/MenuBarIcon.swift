@@ -62,6 +62,24 @@ enum MenuBarIcon {
         return white ? whitened(img) : img
     }
 
+    /// Recolor an opaque glyph (white set) to a solid tint, keeping alpha.
+    static func recolored(_ source: NSImage, as color: NSColor) -> NSImage {
+        let size = source.size
+        guard size.width > 0, size.height > 0 else { return source }
+        let out = NSImage(size: size, flipped: false) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.saveGState()
+            source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            ctx.setBlendMode(.sourceIn)
+            ctx.setFillColor(color.cgColor)
+            ctx.fill(rect)
+            ctx.restoreGState()
+            return true
+        }
+        out.isTemplate = false
+        return out
+    }
+
     /// Monochrome version that keeps internal shapes: luminance becomes
     /// white-to-light-gray instead of painting every opaque pixel pure white.
     static func whitened(_ source: NSImage) -> NSImage {

@@ -23,14 +23,15 @@ struct PopoverView: View {
             header
             if CalendarStore.isAuthorized(store.authStatus),
                showTimeline,
-               !store.meetings.isEmpty {
+               !store.viewedMeetings.isEmpty {
                 DayTimeline(
-                    meetings: store.meetings,
+                    meetings: store.viewedMeetings,
+                    day: store.viewedDay,
                     hoveredMeetingID: $hoveredMeetingID,
                     startHour: workdayStartHour,
                     endHour: workdayEndHour
                 )
-                .id(appearanceEpoch)
+                .id("\(appearanceEpoch)-\(store.viewedDay.timeIntervalSince1970)")
             }
             content
             Divider()
@@ -75,21 +76,59 @@ struct PopoverView: View {
             Text("·")
                 .foregroundStyle(Theme.muted)
 
-            Text("Today (\(dayLabel))")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.muted)
+            dayTitleLabel
+                .lineLimit(1)
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+
+            dayNavigator
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 4)
     }
 
-    private var dayLabel: String {
+    private var dayNavigator: some View {
+        HStack(spacing: 4) {
+            Button {
+                Task { await store.shiftViewedDay(by: -1) }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help("Previous day")
+
+            Button(store.isViewingToday ? "Today" : "Go2 Today") {
+                guard !store.isViewingToday else { return }
+                Task { await store.resetViewedDayToToday() }
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(store.isViewingToday ? Theme.todayGreen : Theme.neonYellow)
+            .help(store.isViewingToday ? "Viewing today" : "Go to today")
+
+            Button {
+                Task { await store.shiftViewedDay(by: 1) }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help("Next day")
+        }
+    }
+
+    private var dayTitleLabel: some View {
         let f = DateFormatter()
         f.dateFormat = "EEE, d MMM"
-        return f.string(from: Date())
+        return Text(f.string(from: store.viewedDay))
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(store.isViewingToday ? Theme.todayGreen : Theme.neonYellow)
     }
 
     @ViewBuilder
@@ -118,15 +157,15 @@ struct PopoverView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
-        } else if store.meetings.isEmpty {
-            Text("No meetings today.")
+        } else if store.viewedMeetings.isEmpty {
+            Text(store.isViewingToday ? "No meetings today." : "No meetings this day.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             let list = VStack(alignment: .leading, spacing: 0) {
-                ForEach(store.meetings) { meeting in
+                ForEach(store.viewedMeetings) { meeting in
                     MeetingRow(
                         meeting: meeting,
                         isHighlighted: hoveredMeetingID == meeting.id
@@ -158,7 +197,7 @@ struct PopoverView: View {
 
     /// Compact row ~22pt + padding.
     private var estimatedListHeight: CGFloat {
-        CGFloat(store.meetings.count) * 22 + 8
+        CGFloat(store.viewedMeetings.count) * 22 + 8
     }
 
     private var footer: some View {

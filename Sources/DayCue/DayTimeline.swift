@@ -4,6 +4,8 @@ import SwiftUI
 /// Overlapping meetings stack into separate vertical lanes instead of covering each other.
 struct DayTimeline: View {
     let meetings: [Meeting]
+    /// Calendar day being shown — workday bounds + now needle use this (needle only when today).
+    var day: Date = Date()
     @Binding var hoveredMeetingID: String?
     var startHour: Int = Prefs.workdayStartHour
     var endHour: Int = Prefs.workdayEndHour
@@ -151,9 +153,9 @@ struct DayTimeline: View {
 
     private func overlapsWorkday(_ meeting: Meeting) -> Bool {
         let cal = Calendar.current
-        let day = cal.startOfDay(for: Date())
-        guard let workStart = cal.date(bySettingHour: startHour, minute: 0, second: 0, of: day),
-              let workEnd = cal.date(bySettingHour: endHour, minute: 0, second: 0, of: day) else {
+        let dayStart = cal.startOfDay(for: day)
+        guard let workStart = cal.date(bySettingHour: startHour, minute: 0, second: 0, of: dayStart),
+              let workEnd = cal.date(bySettingHour: endHour, minute: 0, second: 0, of: dayStart) else {
             return false
         }
         return meeting.start < workEnd && meeting.end > workStart
@@ -179,6 +181,7 @@ struct DayTimeline: View {
 
     private func nowX(now: Date, width: CGFloat) -> CGFloat? {
         let cal = Calendar.current
+        guard cal.isDate(day, inSameDayAs: now) else { return nil }
         let comps = cal.dateComponents([.hour, .minute, .second], from: now)
         let mins = CGFloat((comps.hour ?? 0) * 60 + (comps.minute ?? 0)) + CGFloat(comps.second ?? 0) / 60
         let start = CGFloat(startHour * 60)
