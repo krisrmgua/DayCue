@@ -15,6 +15,8 @@ enum MenuBarIconChoice: String, CaseIterable, Identifiable {
     case calendarPlay = "calendar_play"
     case lampCalendar = "lamp_calendar"
     case aperture = "aperture"
+    case micCalendar = "mic_calendar"
+    case bellClock = "bell_clock"
 
     var id: String { rawValue }
 
@@ -28,24 +30,100 @@ enum MenuBarIconChoice: String, CaseIterable, Identifiable {
         case .calendarPlay: return "Calendar + play"
         case .lampCalendar: return "Lamp + calendar"
         case .aperture: return "Aperture"
+        case .micCalendar: return "Mic + calendar"
+        case .bellClock: return "Bell + clock"
         }
     }
 
-    static var `default`: MenuBarIconChoice { .calendarPlay }
+    static var `default`: MenuBarIconChoice { .peopleClock }
 }
 
 enum MenuBarIcon {
-    /// Colored menubar glyph for the selected preference (not a template).
-    static func image(choice: MenuBarIconChoice = Prefs.menuBarIcon) -> NSImage {
-        if let bundled = loadMenubarImage(named: choice.rawValue) {
+    /// Colored menubar glyph, or the drawn white set when that preference is on.
+    static func image(choice: MenuBarIconChoice = Prefs.menuBarIcon, white: Bool? = nil) -> NSImage {
+        let useWhite = white ?? Prefs.menuBarIconWhite
+        if useWhite, let bundled = loadMenubarImage(named: "\(choice.rawValue)_white") {
             return bundled
         }
-        return fallbackImage()
+        if let bundled = loadMenubarImage(named: choice.rawValue) {
+            return useWhite ? whitened(bundled) : bundled
+        }
+        let fallback = fallbackImage()
+        return useWhite ? whitened(fallback) : fallback
     }
 
-    static func previewImage(choice: MenuBarIconChoice) -> NSImage? {
-        loadPreview(named: "\(choice.rawValue)_preview")
-            ?? loadMenubarImage(named: choice.rawValue)
+    static func previewImage(choice: MenuBarIconChoice, white: Bool = false) -> NSImage? {
+        if white, let whitePreview = loadPreview(named: "\(choice.rawValue)_white_preview")
+            ?? loadMenubarImage(named: "\(choice.rawValue)_white") {
+            return whitePreview
+        }
+        guard let img = loadPreview(named: "\(choice.rawValue)_preview")
+            ?? loadMenubarImage(named: choice.rawValue) else { return nil }
+        return white ? whitened(img) : img
+    }
+
+    /// Monochrome version that keeps internal shapes: luminance becomes
+    /// white-to-light-gray instead of painting every opaque pixel pure white.
+    static func whitened(_ source: NSImage) -> NSImage {
+        let out = NSImage(size: source.size)
+        let reps = source.representations.compactMap { $0 as? NSBitmapImageRep }
+        let bitmaps = reps.isEmpty ? [renderedBitmap(from: source)].compactMap { $0 } : reps
+        var added = false
+        for rep in bitmaps {
+            if let mono = monochromeRep(rep) {
+                out.addRepresentation(mono)
+                added = true
+            }
+        }
+        guard added else { return source }
+        out.isTemplate = false
+        return out
+    }
+
+    private static func renderedBitmap(from source: NSImage) -> NSBitmapImageRep? {
+        guard let tiff = source.tiffRepresentation else { return nil }
+        return NSBitmapImageRep(data: tiff)
+    }
+
+    private static func monochromeRep(_ rep: NSBitmapImageRep) -> NSBitmapImageRep? {
+        guard let cg = rep.cgImage else { return nil }
+        let w = cg.width
+        let h = cg.height
+        let bytesPerRow = w * 4
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let data = ctx.data else { return nil }
+        let px = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        for i in 0..<(w * h) {
+            let o = i * 4
+            let a = px[o + 3]
+            if a == 0 { continue }
+            let af = Float(a) / 255
+            let r = min(1, Float(px[o]) / 255 / af)
+            let g = min(1, Float(px[o + 1]) / 255 / af)
+            let b = min(1, Float(px[o + 2]) / 255 / af)
+            let lum = (0.2126 * r) + (0.7152 * g) + (0.0722 * b)
+            // Lift shadows so outlines stay visible, leave bright parts white.
+            let lifted = 0.38 + (0.62 * pow(min(max(lum, 0), 1), 0.8))
+            let byte = UInt8(min(255, max(0, lifted * 255)))
+            let pre = UInt8(min(255, Float(byte) * af))
+            px[o] = pre
+            px[o + 1] = pre
+            px[o + 2] = pre
+        }
+        guard let outCG = ctx.makeImage() else { return nil }
+        let outRep = NSBitmapImageRep(cgImage: outCG)
+        outRep.size = rep.size
+        return outRep
     }
 
     private static func resourceDirectory() -> String? {

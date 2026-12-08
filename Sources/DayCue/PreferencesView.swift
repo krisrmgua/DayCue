@@ -11,6 +11,8 @@ struct PreferencesView: View {
     @State private var workdayEndHour: Int = Prefs.workdayEndHour
     @State private var cueEnabled: Bool = Prefs.cueEnabled
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
+    @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
+    @State private var showTimelineZoomIcon: Bool = Prefs.showTimelineZoomIcon
     @State private var enabledByCalendar: [String: Bool] = [:]
     /// Bumps when a color override changes so ColorPicker / Reset refresh.
     @State private var colorRevision: Int = 0
@@ -20,16 +22,21 @@ struct PreferencesView: View {
     var body: some View {
         Form {
             Section {
-                LazyVGrid(columns: iconColumns, spacing: 10) {
-                    ForEach(MenuBarIconChoice.allCases) { choice in
-                        iconCell(choice)
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle("White menu bar icon", isOn: $menuBarIconWhite)
+                        .onChange(of: menuBarIconWhite) { Prefs.menuBarIconWhite = $0 }
+
+                    LazyVGrid(columns: iconColumns, spacing: 10) {
+                        ForEach(MenuBarIconChoice.allCases) { choice in
+                            iconCell(choice)
+                        }
                     }
                 }
                 .padding(.vertical, 4)
             } header: {
                 Text("Menu bar icon")
             } footer: {
-                Text("Pick a colorful DayCue glyph for the menu bar.")
+                Text("White menu bar icon uses the white glyph set. The choices below stay in color so you can tell them apart.")
             }
 
             Section {
@@ -83,29 +90,12 @@ struct PreferencesView: View {
                 }
                 .onChange(of: workdayEndHour) { Prefs.workdayEndHour = $0 }
 
-                outlineColorRow(
-                    title: "Zoom outline",
-                    selection: zoomOutlineBinding,
-                    showsReset: Prefs.hasZoomOutlineOverride,
-                    onReset: {
-                        Prefs.resetZoomOutline()
-                        colorRevision += 1
-                    }
-                )
-
-                outlineColorRow(
-                    title: "Non-Zoom outline",
-                    selection: nonZoomOutlineBinding,
-                    showsReset: Prefs.hasNonZoomOutlineOverride,
-                    onReset: {
-                        Prefs.resetNonZoomOutline()
-                        colorRevision += 1
-                    }
-                )
+                Toggle("Zoom icon in pills", isOn: $showTimelineZoomIcon)
+                    .onChange(of: showTimelineZoomIcon) { Prefs.showTimelineZoomIcon = $0 }
             } header: {
                 Text("Day strip")
             } footer: {
-                Text("Pills fill with each calendar’s color. Outlines mark Zoom vs non-Zoom meetings.")
+                Text("Pills fill with each calendar’s color. With Zoom icon on, Zoom meetings use a blue fill and a calendar-colored outline.")
             }
 
             Section {
@@ -172,31 +162,12 @@ struct PreferencesView: View {
             workdayEndHour = Prefs.workdayEndHour
             cueEnabled = Prefs.cueEnabled
             menuBarIcon = Prefs.menuBarIcon
+            menuBarIconWhite = Prefs.menuBarIconWhite
+            showTimelineZoomIcon = Prefs.showTimelineZoomIcon
             syncCalendarToggles()
         }
         .onChange(of: store.calendars) { _ in
             syncCalendarToggles()
-        }
-    }
-
-    private func outlineColorRow(
-        title: String,
-        selection: Binding<Color>,
-        showsReset: Bool,
-        onReset: @escaping () -> Void
-    ) -> some View {
-        LabeledContent(title) {
-            HStack(spacing: 8) {
-                ColorPicker(title, selection: selection, supportsOpacity: false)
-                    .labelsHidden()
-                    .frame(width: 44, height: 24)
-                if showsReset {
-                    Button("Reset", action: onReset)
-                        .buttonStyle(.borderless)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.muted)
-                }
-            }
         }
     }
 
@@ -218,32 +189,6 @@ struct PreferencesView: View {
             },
             set: { newColor in
                 Prefs.setCalendarColor(cal.id, tint: CalendarTint(color: newColor))
-                colorRevision += 1
-            }
-        )
-    }
-
-    private var zoomOutlineBinding: Binding<Color> {
-        Binding(
-            get: {
-                _ = colorRevision
-                return Prefs.zoomOutlineTint.color
-            },
-            set: { newColor in
-                Prefs.zoomOutlineTint = CalendarTint(color: newColor)
-                colorRevision += 1
-            }
-        )
-    }
-
-    private var nonZoomOutlineBinding: Binding<Color> {
-        Binding(
-            get: {
-                _ = colorRevision
-                return Prefs.nonZoomOutlineTint.color
-            },
-            set: { newColor in
-                Prefs.nonZoomOutlineTint = CalendarTint(color: newColor)
                 colorRevision += 1
             }
         )

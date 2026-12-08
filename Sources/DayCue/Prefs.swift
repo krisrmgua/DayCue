@@ -3,7 +3,8 @@ import Foundation
 enum Prefs {
     private static let defaults = UserDefaults.standard
 
-    private enum Key {
+    /// UserDefaults keys shared with `@AppStorage` so SwiftUI views refresh live.
+    enum Key {
         static let cueMinutes = "cueMinutesBefore"
         static let cueEnabled = "cueEnabled"
         static let panelX = "countdownPanelX"
@@ -13,14 +14,15 @@ enum Prefs {
         static let workdayStart = "workdayStartHour"
         static let workdayEnd = "workdayEndHour"
         static let menuBarIcon = "menuBarIcon"
+        static let menuBarIconWhite = "menuBarIconWhite"
         static let disabledCalendars = "disabledCalendarIDs"
         static let calendarColors = "calendarColorOverrides"
-        static let zoomOutline = "zoomOutlineColor"
-        static let nonZoomOutline = "nonZoomOutlineColor"
+        static let showTimelineZoomIcon = "showTimelineZoomIcon"
     }
 
-    private static let defaultZoomOutline = CalendarTint(red: 0.00, green: 0.48, blue: 1.00)      // Theme.neonBlue
-    private static let defaultNonZoomOutline = CalendarTint(red: 0.00, green: 0.90, blue: 0.74)  // Theme.neonTeal
+    static func notifyAppearanceChanged() {
+        NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+    }
 
     /// Minutes before a meeting when the floating cue appears.
     static var cueMinutesBefore: Int {
@@ -69,7 +71,10 @@ enum Prefs {
             if defaults.object(forKey: Key.showTimeline) == nil { return true }
             return defaults.bool(forKey: Key.showTimeline)
         }
-        set { defaults.set(newValue, forKey: Key.showTimeline) }
+        set {
+            defaults.set(newValue, forKey: Key.showTimeline)
+            notifyAppearanceChanged()
+        }
     }
 
     static var workdayStartHour: Int {
@@ -77,7 +82,10 @@ enum Prefs {
             let v = defaults.object(forKey: Key.workdayStart) as? Int
             return v ?? 9
         }
-        set { defaults.set(max(0, min(22, newValue)), forKey: Key.workdayStart) }
+        set {
+            defaults.set(max(0, min(22, newValue)), forKey: Key.workdayStart)
+            notifyAppearanceChanged()
+        }
     }
 
     static var workdayEndHour: Int {
@@ -85,7 +93,10 @@ enum Prefs {
             let v = defaults.object(forKey: Key.workdayEnd) as? Int
             return v ?? 17
         }
-        set { defaults.set(max(1, min(23, newValue)), forKey: Key.workdayEnd) }
+        set {
+            defaults.set(max(1, min(23, newValue)), forKey: Key.workdayEnd)
+            notifyAppearanceChanged()
+        }
     }
 
     static var menuBarIcon: MenuBarIconChoice {
@@ -102,12 +113,24 @@ enum Prefs {
         }
     }
 
+    /// Menu bar glyph drawn from the white icon set instead of the colored art.
+    static var menuBarIconWhite: Bool {
+        get {
+            if defaults.object(forKey: Key.menuBarIconWhite) == nil { return true }
+            return defaults.bool(forKey: Key.menuBarIconWhite)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.menuBarIconWhite)
+            NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
+        }
+    }
+
     /// Calendar identifiers the user turned off in Preferences. Missing = enabled.
     static var disabledCalendarIDs: Set<String> {
         get { Set(defaults.stringArray(forKey: Key.disabledCalendars) ?? []) }
         set {
             defaults.set(Array(newValue).sorted(), forKey: Key.disabledCalendars)
-            NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+            notifyAppearanceChanged()
         }
     }
 
@@ -130,7 +153,7 @@ enum Prefs {
         get { defaults.dictionary(forKey: Key.calendarColors) as? [String: String] ?? [:] }
         set {
             defaults.set(newValue, forKey: Key.calendarColors)
-            NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+            notifyAppearanceChanged()
         }
     }
 
@@ -157,49 +180,14 @@ enum Prefs {
         calendarColorOverrides = map
     }
 
-    static var zoomOutlineTint: CalendarTint {
+    static var showTimelineZoomIcon: Bool {
         get {
-            if let hex = defaults.string(forKey: Key.zoomOutline),
-               let tint = CalendarTint(hex: hex) {
-                return tint
-            }
-            return defaultZoomOutline
+            if defaults.object(forKey: Key.showTimelineZoomIcon) == nil { return true }
+            return defaults.bool(forKey: Key.showTimelineZoomIcon)
         }
         set {
-            defaults.set(newValue.hex, forKey: Key.zoomOutline)
-            NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+            defaults.set(newValue, forKey: Key.showTimelineZoomIcon)
+            notifyAppearanceChanged()
         }
-    }
-
-    static var nonZoomOutlineTint: CalendarTint {
-        get {
-            if let hex = defaults.string(forKey: Key.nonZoomOutline),
-               let tint = CalendarTint(hex: hex) {
-                return tint
-            }
-            return defaultNonZoomOutline
-        }
-        set {
-            defaults.set(newValue.hex, forKey: Key.nonZoomOutline)
-            NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
-        }
-    }
-
-    static var hasZoomOutlineOverride: Bool {
-        defaults.string(forKey: Key.zoomOutline) != nil
-    }
-
-    static var hasNonZoomOutlineOverride: Bool {
-        defaults.string(forKey: Key.nonZoomOutline) != nil
-    }
-
-    static func resetZoomOutline() {
-        defaults.removeObject(forKey: Key.zoomOutline)
-        NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
-    }
-
-    static func resetNonZoomOutline() {
-        defaults.removeObject(forKey: Key.nonZoomOutline)
-        NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
     }
 }

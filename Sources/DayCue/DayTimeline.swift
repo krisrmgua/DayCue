@@ -8,6 +8,9 @@ struct DayTimeline: View {
     var startHour: Int = Prefs.workdayStartHour
     var endHour: Int = Prefs.workdayEndHour
 
+    // Live UserDefaults so Preference toggles redraw without restart.
+    @AppStorage(Prefs.Key.showTimelineZoomIcon) private var showTimelineZoomIcon = true
+
     private let pillHeight: CGFloat = 11
     private let laneGap: CGFloat = 2
     private let trackInset: CGFloat = 2
@@ -30,10 +33,16 @@ struct DayTimeline: View {
             + trackInset * 2
     }
 
+    private var appearanceID: String {
+        "\(showTimelineZoomIcon)-\(startHour)-\(endHour)"
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             timeline(now: context.date)
         }
+        // Bust TimelineView’s cache when appearance prefs change.
+        .id(appearanceID)
     }
 
     private func timeline(now: Date) -> some View {
@@ -55,25 +64,35 @@ struct DayTimeline: View {
                     ForEach(laidOut) { item in
                         let frame = pillFrame(for: item, width: w)
                         let highlighted = hoveredMeetingID == item.meeting.id
-                        let fill = item.meeting.calendarTint.color
-                        let outline = (item.meeting.isZoomMeeting
-                            ? Prefs.zoomOutlineTint
-                            : Prefs.nonZoomOutlineTint).color
+                        let calendarColor = item.meeting.calendarTint.color
+                        let zoomStyled = showTimelineZoomIcon && item.meeting.isZoomMeeting
+                        let fill = zoomStyled ? Theme.zoomBlue : calendarColor
+                        let outline: Color? = zoomStyled ? calendarColor : nil
                         Color.clear
                             .frame(width: max(6, frame.width), height: frame.height + 4)
                             .overlay(alignment: .center) {
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(highlighted ? fill.opacity(0.95) : fill.opacity(0.78))
-                                    .overlay(
+                                let pillW = max(3, frame.width)
+                                let showZoomBadge = zoomStyled && pillW >= 12
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                        .fill(highlighted ? fill.opacity(0.95) : fill.opacity(0.78))
+                                    if let outline {
                                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                                             .strokeBorder(
                                                 highlighted ? outline : outline.opacity(0.95),
                                                 lineWidth: highlighted ? 2.5 : 1.5
                                             )
-                                    )
-                                    .shadow(color: highlighted ? outline.opacity(0.45) : .clear, radius: highlighted ? 3 : 0)
-                                    .frame(width: max(3, frame.width), height: pillHeight)
-                                    .scaleEffect(highlighted ? 1.04 : 1.0, anchor: .center)
+                                    }
+                                    if showZoomBadge {
+                                        TimelineZoomBadge()
+                                    }
+                                }
+                                .shadow(
+                                    color: (highlighted && outline != nil) ? (outline?.opacity(0.45) ?? .clear) : .clear,
+                                    radius: (highlighted && outline != nil) ? 3 : 0
+                                )
+                                .frame(width: pillW, height: pillHeight)
+                                .scaleEffect(highlighted ? 1.04 : 1.0, anchor: .center)
                             }
                             .contentShape(Rectangle())
                             .offset(x: frame.minX, y: max(0, frame.minY - 2))
@@ -212,4 +231,15 @@ private struct LaidOutMeeting: Identifiable {
     var id: String { meeting.id }
     let meeting: Meeting
     let lane: Int
+}
+
+/// Tiny white camera centered in Zoom pills (blue fill).
+private struct TimelineZoomBadge: View {
+    var body: some View {
+        Image(systemName: "video.fill")
+            .font(.system(size: 6, weight: .bold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.35), radius: 0.4, y: 0.3)
+            .accessibilityHidden(true)
+    }
 }

@@ -8,7 +8,13 @@ struct PopoverView: View {
     var onResize: (NSSize) -> Void
 
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
+    @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
     @State private var hoveredMeetingID: String?
+    @State private var appearanceEpoch = 0
+
+    @AppStorage(Prefs.Key.showTimeline) private var showTimeline = true
+    @AppStorage(Prefs.Key.workdayStart) private var workdayStartHour = 9
+    @AppStorage(Prefs.Key.workdayEnd) private var workdayEndHour = 17
 
     private let maxListHeight: CGFloat = 420
 
@@ -16,14 +22,15 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             if CalendarStore.isAuthorized(store.authStatus),
-               Prefs.showTimeline,
+               showTimeline,
                !store.meetings.isEmpty {
                 DayTimeline(
                     meetings: store.meetings,
                     hoveredMeetingID: $hoveredMeetingID,
-                    startHour: Prefs.workdayStartHour,
-                    endHour: Prefs.workdayEndHour
+                    startHour: workdayStartHour,
+                    endHour: workdayEndHour
                 )
+                .id(appearanceEpoch)
             }
             content
             Divider()
@@ -40,15 +47,23 @@ struct PopoverView: View {
             guard size.width > 0, size.height > 0 else { return }
             onResize(NSSize(width: Theme.popoverWidth, height: ceil(size.height)))
         }
-        .onAppear { menuBarIcon = Prefs.menuBarIcon }
+        .onAppear {
+            menuBarIcon = Prefs.menuBarIcon
+            menuBarIconWhite = Prefs.menuBarIconWhite
+        }
         .onReceive(NotificationCenter.default.publisher(for: .dayCueMenuBarIconChanged)) { _ in
             menuBarIcon = Prefs.menuBarIcon
+            menuBarIconWhite = Prefs.menuBarIconWhite
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dayCueCalendarsChanged)) { _ in
+            appearanceEpoch &+= 1
         }
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(nsImage: MenuBarIcon.previewImage(choice: menuBarIcon) ?? MenuBarIcon.image(choice: menuBarIcon))
+            Image(nsImage: MenuBarIcon.previewImage(choice: menuBarIcon, white: menuBarIconWhite)
+                  ?? MenuBarIcon.image(choice: menuBarIcon, white: menuBarIconWhite))
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
@@ -223,11 +238,11 @@ private struct MeetingRow: View {
             .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isHighlighted ? Theme.accent.opacity(0.16) : Color.clear)
+                    .fill(isHighlighted ? meeting.calendarTint.color.opacity(0.42) : Color.clear)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(isHighlighted ? Theme.accent.opacity(0.45) : Color.clear, lineWidth: 1)
+                    .strokeBorder(isHighlighted ? meeting.calendarTint.color.opacity(0.85) : Color.clear, lineWidth: 1)
             )
             .opacity(meeting.isPast && !isHighlighted ? 0.45 : 1)
             .animation(.easeOut(duration: 0.12), value: isHighlighted)

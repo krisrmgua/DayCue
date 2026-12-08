@@ -62,8 +62,9 @@ Open **Preferences** from the menu footer or right-click the menubar icon.
 | --- | --- |
 | Floating cue | on, 5 minutes before start |
 | Day strip | on, 9 AM–5 PM |
+| Zoom icon in pills | on |
 | Launch at login | off |
-| Menubar icon | calendar + play |
+| Menubar icon | people + clock, white |
 
 Prefs live in `UserDefaults` for `app.daycue`.
 
