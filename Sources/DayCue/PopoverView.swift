@@ -210,8 +210,9 @@ private struct MeetingRow: View {
             .opacity(meeting.isPast ? 0.45 : 1)
         }
         .buttonStyle(.plain)
-        .disabled(meeting.zoomURL == nil)
-        .help(meeting.zoomURL == nil ? meeting.timeRangeLabel : "Open Zoom · \(meeting.timeRangeLabel)")
+        // Do not .disabled(no Zoom) — SwiftUI greys disabled rows and made upcoming
+        // non-Zoom meetings look "past". Click is a no-op without a link.
+        .help(meeting.zoomURL == nil ? "\(meeting.timeRangeLabel) · no Zoom link" : "Open Zoom · \(meeting.timeRangeLabel)")
     }
 
     private var foreground: Color {
