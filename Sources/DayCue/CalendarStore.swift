@@ -3,7 +3,11 @@ import EventKit
 import Combine
 
 final class CalendarStore: ObservableObject {
+    /// Always today’s meetings — used by the floating cue, alerts, and status tooltip.
     @Published private(set) var meetings: [Meeting] = []
+    /// Popover day browser; independent of `meetings` so navigating days never breaks the cue.
+    @Published private(set) var viewedDay: Date = Calendar.current.startOfDay(for: Date())
+    @Published private(set) var viewedMeetings: [Meeting] = []
     @Published private(set) var calendars: [DayCueCalendar] = []
     @Published private(set) var authStatus: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
     @Published private(set) var authError: String?
@@ -13,6 +17,10 @@ final class CalendarStore: ObservableObject {
     private var refreshTimer: Timer?
     private var changeObserver: NSObjectProtocol?
     private var prefsObserver: NSObjectProtocol?
+
+    var isViewingToday: Bool {
+        Calendar.current.isDateInToday(viewedDay)
+    }
 
     func start() {
         Task { await bootstrapAccess() }
@@ -130,44 +138,86 @@ final class CalendarStore: ObservableObject {
         }
 
         let cal = Calendar.current
-        let start = cal.startOfDay(for: Date())
-        guard let end = cal.date(byAdding: .day, value: 1, to: start) else { return }
+        let today = cal.startOfDay(for: Date())
+        let day = await MainActor.run { self.viewedDay }
 
         let ekCalendars = store.calendars(for: .event)
         let available = ekCalendars
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-            .map { cal in
-                let system = CalendarTint.from(cgColor: cal.cgColor, calendarID: cal.calendarIdentifier)
+            .map { ekCal in
+                let system = CalendarTint.from(cgColor: ekCal.cgColor, calendarID: ekCal.calendarIdentifier)
                 return DayCueCalendar(
-                    id: cal.calendarIdentifier,
-                    name: cal.title,
+                    id: ekCal.calendarIdentifier,
+                    name: ekCal.title,
                     systemTint: system,
-                    tint: Prefs.resolvedCalendarTint(id: cal.calendarIdentifier, system: system)
+                    tint: Prefs.resolvedCalendarTint(id: ekCal.calendarIdentifier, system: system)
                 )
             }
 
         let ekEnabled = ekCalendars.filter { Prefs.isCalendarEnabled($0.calendarIdentifier) }
-        let mapped: [Meeting]
-        if ekCalendars.isEmpty {
-            mapped = []
-        } else if ekEnabled.isEmpty {
-            // User turned every calendar off.
-            mapped = []
+        let todayMeetings = Self.fetchMeetings(store: store, day: today, calendars: ekEnabled, allEmpty: ekCalendars.isEmpty)
+        let dayMeetings: [Meeting]
+        if cal.isDate(day, inSameDayAs: today) {
+            dayMeetings = todayMeetings
         } else {
-            let predicate = store.predicateForEvents(withStart: start, end: end, calendars: ekEnabled)
-            mapped = store.events(matching: predicate)
-                .filter { !$0.isAllDay }
-                .sorted { $0.startDate < $1.startDate }
-                .map(Meeting.from)
+            dayMeetings = Self.fetchMeetings(store: store, day: day, calendars: ekEnabled, allEmpty: ekCalendars.isEmpty)
         }
 
         await MainActor.run {
             self.calendars = available
-            self.meetings = mapped
+            self.meetings = todayMeetings
+            self.viewedMeetings = dayMeetings
             self.lastRefresh = Date()
             self.authStatus = EKEventStore.authorizationStatus(for: .event)
             self.authError = nil
         }
+    }
+
+    /// Popover day browser — does not touch today’s cue/`meetings` list.
+    func setViewedDay(_ date: Date) async {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: date)
+        await MainActor.run { self.viewedDay = start }
+
+        let status = EKEventStore.authorizationStatus(for: .event)
+        guard Self.isAuthorized(status) else {
+            await MainActor.run { self.viewedMeetings = [] }
+            return
+        }
+
+        let ekCalendars = store.calendars(for: .event)
+        let ekEnabled = ekCalendars.filter { Prefs.isCalendarEnabled($0.calendarIdentifier) }
+        let mapped = Self.fetchMeetings(store: store, day: start, calendars: ekEnabled, allEmpty: ekCalendars.isEmpty)
+        await MainActor.run { self.viewedMeetings = mapped }
+    }
+
+    func resetViewedDayToToday() async {
+        await setViewedDay(Date())
+    }
+
+    func shiftViewedDay(by days: Int) async {
+        let current = await MainActor.run { self.viewedDay }
+        guard let next = Calendar.current.date(byAdding: .day, value: days, to: current) else { return }
+        await setViewedDay(next)
+    }
+
+    private static func fetchMeetings(
+        store: EKEventStore,
+        day: Date,
+        calendars: [EKCalendar],
+        allEmpty: Bool
+    ) -> [Meeting] {
+        if allEmpty || calendars.isEmpty {
+            return []
+        }
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: day)
+        guard let end = cal.date(byAdding: .day, value: 1, to: start) else { return [] }
+        let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
+        return store.events(matching: predicate)
+            .filter { !$0.isAllDay }
+            .sorted { $0.startDate < $1.startDate }
+            .map(Meeting.from)
     }
 
     var nextCueMeeting: Meeting? {

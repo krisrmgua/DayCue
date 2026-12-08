@@ -15,6 +15,7 @@ enum Prefs {
         static let workdayEnd = "workdayEndHour"
         static let menuBarIcon = "menuBarIcon"
         static let menuBarIconWhite = "menuBarIconWhite"
+        static let menuBarIconFlashCue = "menuBarIconFlashCue"
         static let disabledCalendars = "disabledCalendarIDs"
         static let calendarColors = "calendarColorOverrides"
         static let showTimelineZoomIcon = "showTimelineZoomIcon"
@@ -125,6 +126,19 @@ enum Prefs {
         }
         set {
             defaults.set(newValue, forKey: Key.menuBarIconWhite)
+            if !newValue {
+                // Flash only applies to the white glyph set.
+                defaults.set(false, forKey: Key.menuBarIconFlashCue)
+            }
+            NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
+        }
+    }
+
+    /// Flash the white menu bar icon while the floating cue is visible (orange → red once started).
+    static var menuBarIconFlashCue: Bool {
+        get { defaults.bool(forKey: Key.menuBarIconFlashCue) }
+        set {
+            defaults.set(newValue && menuBarIconWhite, forKey: Key.menuBarIconFlashCue)
             NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
         }
     }

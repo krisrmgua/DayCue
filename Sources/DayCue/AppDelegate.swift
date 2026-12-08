@@ -11,8 +11,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
     private var cueTimer: Timer?
+    /// Slow pulse of the white menu bar glyph while the floating cue is up.
+    private var flashTimer: Timer?
+    /// Radians phase for a sine pulse (white ↔ orange/red).
+    private var flashPhase: Double = 0
     /// Meeting already alerted this run, so the 1s tick does not replay the sound.
     private var alertedMeetingID: String?
+
+    /// Full white ↔ tint ↔ white cycle length.
+    private let flashPulsePeriod: TimeInterval = 2.2
+    private let flashTickInterval: TimeInterval = 1.0 / 20.0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -29,7 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applyMenuBarIcon()
+            self?.syncMenuBarFlash()
+        }
+
+        countdown.onCuePresentationChanged = { [weak self] in
+            self?.syncMenuBarFlash()
         }
 
         setupPopover()
@@ -47,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         store.stop()
         cueTimer?.invalidate()
+        flashTimer?.invalidate()
         countdown.hide()
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         if let localClickMonitor { NSEvent.removeMonitor(localClickMonitor) }
@@ -118,7 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
-            Task { await store.refresh() }
+            // Day browser is ephemeral — always reopen on today.
+            Task {
+                await store.resetViewedDayToToday()
+                await store.refresh()
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
@@ -142,9 +159,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func applyMenuBarIcon() {
         guard let button = statusItem.button else { return }
-        let image = MenuBarIcon.image()
+        var image = MenuBarIcon.image()
+        if shouldFlashMenuBarIcon {
+            // Ease 0…1…0 so the glyph gently breathes between white and tint.
+            let amount = (sin(flashPhase) + 1) * 0.5
+            let peak = countdown.meetingHasStarted ? Theme.nsFlashRed : Theme.nsFlashOrange
+            let tint = Self.blend(NSColor.white, peak, amount: amount)
+            image = MenuBarIcon.recolored(image, as: tint)
+        }
         image.isTemplate = false
         button.image = image
+    }
+
+    private var shouldFlashMenuBarIcon: Bool {
+        Prefs.menuBarIconWhite
+            && Prefs.menuBarIconFlashCue
+            && countdown.isVisible
+    }
+
+    private func syncMenuBarFlash() {
+        if shouldFlashMenuBarIcon {
+            if flashTimer == nil {
+                flashPhase = -.pi / 2 // start near white, then rise into tint
+                applyMenuBarIcon()
+                flashTimer = Timer.scheduledTimer(withTimeInterval: flashTickInterval, repeats: true) { [weak self] _ in
+                    guard let self else { return }
+                    if self.shouldFlashMenuBarIcon {
+                        self.flashPhase += (2 * .pi) * (self.flashTickInterval / self.flashPulsePeriod)
+                        if self.flashPhase > 2 * .pi {
+                            self.flashPhase -= 2 * .pi
+                        }
+                        self.applyMenuBarIcon()
+                    } else {
+                        self.syncMenuBarFlash()
+                    }
+                }
+            } else {
+                applyMenuBarIcon()
+            }
+        } else {
+            flashTimer?.invalidate()
+            flashTimer = nil
+            flashPhase = 0
+            applyMenuBarIcon()
+        }
+    }
+
+    private static func blend(_ a: NSColor, _ b: NSColor, amount: Double) -> NSColor {
+        let t = CGFloat(min(1, max(0, amount)))
+        let c1 = a.usingColorSpace(.deviceRGB) ?? a
+        let c2 = b.usingColorSpace(.deviceRGB) ?? b
+        return NSColor(
+            calibratedRed: c1.redComponent + (c2.redComponent - c1.redComponent) * t,
+            green: c1.greenComponent + (c2.greenComponent - c1.greenComponent) * t,
+            blue: c1.blueComponent + (c2.blueComponent - c1.blueComponent) * t,
+            alpha: 1
+        )
     }
 
     @objc private func refreshNow() {
@@ -159,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         playAlertIfNeeded()
         guard Prefs.cueEnabled else {
             countdown.hide()
+            syncMenuBarFlash()
             updateStatusTooltip()
             return
         }
@@ -166,6 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             meeting: store.nextCueMeeting,
             cueMinutes: Prefs.cueMinutesBefore
         )
+        syncMenuBarFlash()
         updateStatusTooltip()
     }
 
@@ -195,5 +267,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidShow(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
+        Task { await store.resetViewedDayToToday() }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        Task { await store.resetViewedDayToToday() }
     }
 }
