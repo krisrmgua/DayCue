@@ -18,9 +18,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.target = self
             button.action = #selector(handleStatusBarClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.image = MenuBarIcon.image()
-            button.image?.isTemplate = false
+            applyMenuBarIcon()
             button.toolTip = "DayCue"
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: .dayCueMenuBarIconChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.applyMenuBarIcon()
         }
 
         setupPopover()
@@ -128,6 +135,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func openPreferences() {
         popover.performClose(nil)
         preferences.show()
+    }
+
+    private func applyMenuBarIcon() {
+        guard let button = statusItem.button else { return }
+        let image = MenuBarIcon.image()
+        image.isTemplate = false
+        button.image = image
     }
 
     @objc private func refreshNow() {

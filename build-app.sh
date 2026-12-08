@@ -22,6 +22,10 @@ mkdir -p "$SCRIPT_DIR/build"
 
 cp "$BIN_PATH" "$BUNDLE_DIR/Contents/MacOS/${APP_NAME}"
 cp "$SCRIPT_DIR/Resources/Info.plist" "$BUNDLE_DIR/Contents/Info.plist"
+if [[ -d "$SCRIPT_DIR/Resources/MenuBarIcons" ]]; then
+  mkdir -p "$BUNDLE_DIR/Contents/Resources/MenuBarIcons"
+  cp -R "$SCRIPT_DIR/Resources/MenuBarIcons/." "$BUNDLE_DIR/Contents/Resources/MenuBarIcons/"
+fi
 printf "APPL????" > "$BUNDLE_DIR/Contents/PkgInfo"
 
 # Identifier-only designated requirement so Calendar TCC survives rebuilds.
@@ -46,6 +50,10 @@ if [[ "${1:-}" == "--install" ]]; then
     cp "$BUNDLE_DIR/Contents/MacOS/${APP_NAME}" "$DEST/Contents/MacOS/${APP_NAME}"
     cp "$BUNDLE_DIR/Contents/Info.plist" "$DEST/Contents/Info.plist"
     cp "$BUNDLE_DIR/Contents/PkgInfo" "$DEST/Contents/PkgInfo"
+    rm -rf "$DEST/Contents/Resources/MenuBarIcons"
+    if [[ -d "$BUNDLE_DIR/Contents/Resources/MenuBarIcons" ]]; then
+      cp -R "$BUNDLE_DIR/Contents/Resources/MenuBarIcons" "$DEST/Contents/Resources/MenuBarIcons"
+    fi
   else
     cp -R "$BUNDLE_DIR" "$DEST"
   fi

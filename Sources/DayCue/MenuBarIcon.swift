@@ -1,32 +1,106 @@
 import AppKit
+import SwiftUI
+
+extension Notification.Name {
+    static let dayCueMenuBarIconChanged = Notification.Name("dayCueMenuBarIconChanged")
+}
+
+enum MenuBarIconChoice: String, CaseIterable, Identifiable {
+    case lensClock = "lens_clock"
+    case calendarVideo = "calendar_video"
+    case speechClock = "speech_clock"
+    case pinVideo = "pin_video"
+    case peopleClock = "people_clock"
+    case calendarPlay = "calendar_play"
+    case lampCalendar = "lamp_calendar"
+    case aperture = "aperture"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .lensClock: return "Lens + clock"
+        case .calendarVideo: return "Calendar + video"
+        case .speechClock: return "Speech + clock"
+        case .pinVideo: return "Pin + video"
+        case .peopleClock: return "People + clock"
+        case .calendarPlay: return "Calendar + play"
+        case .lampCalendar: return "Lamp + calendar"
+        case .aperture: return "Aperture"
+        }
+    }
+
+    static var `default`: MenuBarIconChoice { .calendarPlay }
+}
 
 enum MenuBarIcon {
-    /// Colorful DayCue glyph for the status item (not a template — keeps its colors).
-    static func image() -> NSImage {
+    /// Colored menubar glyph for the selected preference (not a template).
+    static func image(choice: MenuBarIconChoice = Prefs.menuBarIcon) -> NSImage {
+        if let bundled = loadMenubarImage(named: choice.rawValue) {
+            return bundled
+        }
+        return fallbackImage()
+    }
+
+    static func previewImage(choice: MenuBarIconChoice) -> NSImage? {
+        loadPreview(named: "\(choice.rawValue)_preview")
+            ?? loadMenubarImage(named: choice.rawValue)
+    }
+
+    private static func resourceDirectory() -> String? {
+        let bundle = Bundle.main
+        if let path = bundle.resourcePath {
+            let dir = (path as NSString).appendingPathComponent("MenuBarIcons")
+            if FileManager.default.fileExists(atPath: dir) { return dir }
+        }
+        let nested = bundle.bundlePath + "/Contents/Resources/MenuBarIcons"
+        if FileManager.default.fileExists(atPath: nested) { return nested }
+        return nil
+    }
+
+    private static func loadMenubarImage(named name: String) -> NSImage? {
+        guard let dir = resourceDirectory() else { return nil }
+        let img = NSImage()
+        var added = false
+        for (scale, suffix) in [(1, ""), (2, "@2x"), (3, "@3x")] {
+            let file = "\(dir)/\(name)\(suffix).png"
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: file)),
+                  let rep = NSBitmapImageRep(data: data) else { continue }
+            rep.size = NSSize(
+                width: CGFloat(rep.pixelsWide) / CGFloat(scale),
+                height: CGFloat(rep.pixelsHigh) / CGFloat(scale)
+            )
+            img.addRepresentation(rep)
+            added = true
+        }
+        guard added else { return nil }
+        img.isTemplate = false
+        img.size = NSSize(width: 18, height: 18)
+        return img
+    }
+
+    private static func loadPreview(named name: String) -> NSImage? {
+        guard let dir = resourceDirectory() else { return nil }
+        let file = "\(dir)/\(name).png"
+        guard let img = NSImage(contentsOfFile: file) else { return nil }
+        img.isTemplate = false
+        return img
+    }
+
+    private static func fallbackImage() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: false) { rect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            ctx.setAllowsAntialiasing(true)
-            ctx.setShouldAntialias(true)
-
-            let inset = rect.insetBy(dx: 0.5, dy: 0.5)
-            let path = CGPath(
-                roundedRect: inset,
-                cornerWidth: 4,
-                cornerHeight: 4,
-                transform: nil
-            )
-
-            // Coral → amber → teal gradient fill
+            let inset = rect.insetBy(dx: 1, dy: 1)
+            let path = CGPath(roundedRect: inset, cornerWidth: 3, cornerHeight: 3, transform: nil)
             let colors = [
-                NSColor(calibratedRed: 1.00, green: 0.42, blue: 0.38, alpha: 1).cgColor,
-                NSColor(calibratedRed: 1.00, green: 0.68, blue: 0.22, alpha: 1).cgColor,
-                NSColor(calibratedRed: 0.20, green: 0.72, blue: 0.78, alpha: 1).cgColor
+                Theme.nsNeonBlue.cgColor,
+                Theme.nsNeonTeal.cgColor
             ] as CFArray
             if let gradient = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(),
                 colors: colors,
-                locations: [0, 0.5, 1]
+                locations: [0, 1]
             ) {
                 ctx.saveGState()
                 ctx.addPath(path)
@@ -39,47 +113,9 @@ enum MenuBarIcon {
                 )
                 ctx.restoreGState()
             }
-
-            // Soft top shine
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.22).cgColor)
-            let shine = CGRect(
-                x: inset.minX + 1,
-                y: inset.midY,
-                width: inset.width - 2,
-                height: inset.height / 2 - 1
-            )
-            ctx.addPath(CGPath(roundedRect: shine, cornerWidth: 3, cornerHeight: 3, transform: nil))
-            ctx.fillPath()
-
-            // Calendar header bar
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.92).cgColor)
-            let header = CGRect(
-                x: inset.minX + 2.5,
-                y: inset.maxY - 5.5,
-                width: inset.width - 5,
-                height: 2.2
-            )
-            ctx.fill(header)
-
-            // Two “rings”
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.95).cgColor)
-            ctx.fill(CGRect(x: inset.minX + 4.2, y: inset.maxY - 3.2, width: 1.4, height: 2.6))
-            ctx.fill(CGRect(x: inset.maxX - 5.6, y: inset.maxY - 3.2, width: 1.4, height: 2.6))
-
-            // Cue dot (meeting pulse)
-            ctx.setFillColor(NSColor.white.cgColor)
-            let dot = CGRect(
-                x: inset.midX - 2.1,
-                y: inset.minY + 3.2,
-                width: 4.2,
-                height: 4.2
-            )
-            ctx.fillEllipse(in: dot)
-
             return true
         }
         img.isTemplate = false
-        img.size = size
         return img
     }
 }

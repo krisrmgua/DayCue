@@ -56,11 +56,13 @@ final class CountdownPanelController {
         currentJoinURL = meeting.openURL
         currentMeetingEnd = meeting.end
         let remaining = max(0, secondsUntil)
+        let elapsed = max(0, now.timeIntervalSince(meeting.start))
         let inProgress = meeting.start <= now
         // SwiftUI shows the arrow glyph; AppKit button sits on top and handles the click.
         hosting?.rootView = CountdownView(
             title: meeting.title,
             remainingSeconds: remaining,
+            elapsedSeconds: elapsed,
             inProgress: inProgress,
             hasJoinLink: meeting.joinURL != nil
         )
@@ -114,6 +116,7 @@ final class CountdownPanelController {
         let view = CountdownView(
             title: "",
             remainingSeconds: 0,
+            elapsedSeconds: 0,
             inProgress: false,
             hasJoinLink: false
         )
@@ -163,8 +166,8 @@ final class CountdownPanelController {
             open.widthAnchor.constraint(equalToConstant: 28),
             open.heightAnchor.constraint(equalToConstant: 28),
 
-            close.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
-            close.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
+            close.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -2),
+            close.topAnchor.constraint(equalTo: container.topAnchor, constant: 1),
             close.widthAnchor.constraint(equalToConstant: 18),
             close.heightAnchor.constraint(equalToConstant: 18)
         ])
@@ -251,6 +254,7 @@ private final class PanelButtonTarget: NSObject {
 struct CountdownView: View {
     let title: String
     let remainingSeconds: TimeInterval
+    let elapsedSeconds: TimeInterval
     let inProgress: Bool
     let hasJoinLink: Bool
 
@@ -270,10 +274,23 @@ struct CountdownView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.trailing, hasJoinLink ? 36 : 18)
-                Text(subtitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(inProgress ? Color.red.opacity(0.85) : Theme.muted)
-                    .monospacedDigit()
+                Group {
+                    if inProgress {
+                        HStack(spacing: 0) {
+                            Text("Meeting started · ")
+                                .foregroundStyle(Color.red.opacity(0.85))
+                            Text(formatDuration(elapsedSeconds))
+                                .foregroundStyle(Theme.neonOrange)
+                                .monospacedDigit()
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                    } else {
+                        Text(subtitle)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Theme.muted)
+                            .monospacedDigit()
+                    }
+                }
             }
 
             Spacer(minLength: 4)
@@ -352,7 +369,6 @@ struct CountdownView: View {
     }
 
     private var subtitle: String {
-        if inProgress { return "Meeting started" }
         let s = Int(remainingSeconds.rounded())
         let m = s / 60
         let sec = s % 60
@@ -365,5 +381,16 @@ struct CountdownView: View {
             return String(format: "in %d:%02d", m, sec)
         }
         return "in \(sec)s"
+    }
+
+    private func formatDuration(_ interval: TimeInterval) -> String {
+        let s = max(0, Int(interval.rounded()))
+        let h = s / 3600
+        let m = (s % 3600) / 60
+        let sec = s % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, sec)
+        }
+        return String(format: "%d:%02d", m, sec)
     }
 }

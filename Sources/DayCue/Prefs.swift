@@ -12,6 +12,7 @@ enum Prefs {
         static let showTimeline = "showTimeline"
         static let workdayStart = "workdayStartHour"
         static let workdayEnd = "workdayEndHour"
+        static let menuBarIcon = "menuBarIcon"
     }
 
     /// Minutes before a meeting when the floating cue appears.
@@ -78,5 +79,19 @@ enum Prefs {
             return v ?? 17
         }
         set { defaults.set(max(1, min(23, newValue)), forKey: Key.workdayEnd) }
+    }
+
+    static var menuBarIcon: MenuBarIconChoice {
+        get {
+            if let raw = defaults.string(forKey: Key.menuBarIcon),
+               let choice = MenuBarIconChoice(rawValue: raw) {
+                return choice
+            }
+            return .default
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.menuBarIcon)
+            NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
+        }
     }
 }

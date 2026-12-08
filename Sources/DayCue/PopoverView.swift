@@ -7,6 +7,8 @@ struct PopoverView: View {
     var onQuit: () -> Void
     var onResize: (NSSize) -> Void
 
+    @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
+
     private let maxListHeight: CGFloat = 420
 
     var body: some View {
@@ -36,24 +38,19 @@ struct PopoverView: View {
             guard size.width > 0, size.height > 0 else { return }
             onResize(NSSize(width: Theme.popoverWidth, height: ceil(size.height)))
         }
+        .onAppear { menuBarIcon = Prefs.menuBarIcon }
+        .onReceive(NotificationCenter.default.publisher(for: .dayCueMenuBarIconChanged)) { _ in
+            menuBarIcon = Prefs.menuBarIcon
+        }
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Theme.brandCoral, Theme.brandAmber, Theme.brandTeal],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(width: 14, height: 14)
-                .overlay(
-                    Image(systemName: "calendar")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                )
+            Image(nsImage: MenuBarIcon.previewImage(choice: menuBarIcon) ?? MenuBarIcon.image(choice: menuBarIcon))
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 18, height: 18)
 
             Text("DayCue")
                 .font(.system(size: 13, weight: .semibold))
