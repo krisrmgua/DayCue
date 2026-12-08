@@ -21,6 +21,7 @@ enum Prefs {
         static let alertEnabled = "alertEnabled"
         static let alertMinutes = "alertMinutesBefore"
         static let alertSound = "alertSound"
+        static let alertRepeatCount = "alertRepeatCount"
     }
 
     static func notifyAppearanceChanged() {
@@ -218,8 +219,17 @@ enum Prefs {
                let sound = AlertSound(rawValue: raw) {
                 return sound
             }
-            return .ping
+            return .hero
         }
         set { defaults.set(newValue.rawValue, forKey: Key.alertSound) }
+    }
+
+    /// How many times to play the alert back-to-back. Default 3, max 10.
+    static var alertRepeatCount: Int {
+        get {
+            let v = defaults.object(forKey: Key.alertRepeatCount) as? Int
+            return v ?? 3
+        }
+        set { defaults.set(max(1, min(10, newValue)), forKey: Key.alertRepeatCount) }
     }
 }

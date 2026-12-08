@@ -13,6 +13,7 @@ struct PreferencesView: View {
     @State private var alertEnabled: Bool = Prefs.alertEnabled
     @State private var alertMinutes: Int = Prefs.alertMinutesBefore
     @State private var alertSound: AlertSound = Prefs.alertSound
+    @State private var alertRepeatCount: Int = Prefs.alertRepeatCount
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
     @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
     @State private var showTimelineZoomIcon: Bool = Prefs.showTimelineZoomIcon
@@ -86,6 +87,19 @@ struct PreferencesView: View {
                 }
                 .onChange(of: alertMinutes) { Prefs.alertMinutesBefore = $0 }
 
+                LabeledContent("Repeat") {
+                    HStack(spacing: 8) {
+                        Text("\(alertRepeatCount)×")
+                            .monospacedDigit()
+                            .foregroundStyle(alertEnabled ? Color.primary : Theme.muted)
+                        Stepper("", value: $alertRepeatCount, in: 1...10)
+                            .labelsHidden()
+                            .fixedSize()
+                    }
+                    .disabled(!alertEnabled)
+                }
+                .onChange(of: alertRepeatCount) { Prefs.alertRepeatCount = $0 }
+
                 Picker("Sound", selection: $alertSound) {
                     ForEach(AlertSound.allCases) { sound in
                         Text(sound.title).tag(sound)
@@ -95,13 +109,13 @@ struct PreferencesView: View {
                 .onChange(of: alertSound) { Prefs.alertSound = $0 }
 
                 Button("Play sound") {
-                    alertSound.play()
+                    alertSound.play(times: alertRepeatCount)
                 }
                 .disabled(!alertEnabled)
             } header: {
                 Text("Meeting alert")
             } footer: {
-                Text("Plays once when a meeting is about to start. 0 minutes means at the start time.")
+                Text("Plays the chosen sound back-to-back when a meeting is about to start. 0 minutes means at the start time. Default sound is Hero.")
             }
 
             Section {
@@ -202,6 +216,7 @@ struct PreferencesView: View {
             alertEnabled = Prefs.alertEnabled
             alertMinutes = Prefs.alertMinutesBefore
             alertSound = Prefs.alertSound
+            alertRepeatCount = Prefs.alertRepeatCount
             menuBarIcon = Prefs.menuBarIcon
             menuBarIconWhite = Prefs.menuBarIconWhite
             showTimelineZoomIcon = Prefs.showTimelineZoomIcon

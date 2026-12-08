@@ -180,7 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }) else { return }
         guard alertedMeetingID != meeting.id else { return }
         alertedMeetingID = meeting.id
-        Prefs.alertSound.play()
+        Prefs.alertSound.play(times: Prefs.alertRepeatCount)
     }
 
     private func updateStatusTooltip() {
