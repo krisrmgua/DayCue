@@ -67,7 +67,6 @@ struct DayTimeline: View {
                         let calendarColor = item.meeting.calendarTint.color
                         let zoomStyled = showTimelineZoomIcon && item.meeting.isZoomMeeting
                         let fill = zoomStyled ? Theme.zoomBlue : calendarColor
-                        let outline: Color? = zoomStyled ? calendarColor : nil
                         Color.clear
                             .frame(width: max(6, frame.width), height: frame.height + 4)
                             .overlay(alignment: .center) {
@@ -76,21 +75,10 @@ struct DayTimeline: View {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                                         .fill(highlighted ? fill.opacity(0.95) : fill.opacity(0.78))
-                                    if let outline {
-                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                            .strokeBorder(
-                                                highlighted ? outline : outline.opacity(0.95),
-                                                lineWidth: highlighted ? 2.5 : 1.5
-                                            )
-                                    }
                                     if showZoomBadge {
                                         TimelineZoomBadge()
                                     }
                                 }
-                                .shadow(
-                                    color: (highlighted && outline != nil) ? (outline?.opacity(0.45) ?? .clear) : .clear,
-                                    radius: (highlighted && outline != nil) ? 3 : 0
-                                )
                                 .frame(width: pillW, height: pillHeight)
                                 .scaleEffect(highlighted ? 1.04 : 1.0, anchor: .center)
                             }

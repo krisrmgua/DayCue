@@ -95,7 +95,7 @@ struct PreferencesView: View {
             } header: {
                 Text("Day strip")
             } footer: {
-                Text("Pills fill with each calendar’s color. With Zoom icon on, Zoom meetings use a blue fill and a calendar-colored outline.")
+                Text("Pills fill with each calendar’s color. With Zoom icon on, Zoom meetings fill blue and show a white camera.")
             }
 
             Section {
