@@ -1,18 +1,125 @@
 import Foundation
 import EventKit
+import SwiftUI
+import AppKit
+import CoreGraphics
+
+struct CalendarTint: Equatable, Hashable {
+    let red: Double
+    let green: Double
+    let blue: Double
+
+    var color: Color {
+        Color(red: red, green: green, blue: blue)
+    }
+
+    /// `#RRGGBB` for UserDefaults.
+    var hex: String {
+        let r = Int((red * 255).rounded())
+        let g = Int((green * 255).rounded())
+        let b = Int((blue * 255).rounded())
+        return String(format: "#%02X%02X%02X", min(255, max(0, r)), min(255, max(0, g)), min(255, max(0, b)))
+    }
+
+    static let fallback = CalendarTint(red: 0.55, green: 0.55, blue: 0.58)
+
+    init(red: Double, green: Double, blue: Double) {
+        self.red = min(1, max(0, red))
+        self.green = min(1, max(0, green))
+        self.blue = min(1, max(0, blue))
+    }
+
+    init?(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let value = UInt32(s, radix: 16) else { return nil }
+        self.init(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+
+    init(color: Color) {
+        let ns = NSColor(color)
+        if let rgb = ns.usingColorSpace(.sRGB) {
+            self.init(red: Double(rgb.redComponent), green: Double(rgb.greenComponent), blue: Double(rgb.blueComponent))
+        } else {
+            self = .fallback
+        }
+    }
+
+    static func from(cgColor: CGColor?, calendarID: String) -> CalendarTint {
+        if let cgColor, let tint = Self.fromComponents(cgColor) {
+            return tint
+        }
+        return Self.hashed(from: calendarID)
+    }
+
+    /// EventKit / hashed default, then optional Preferences override.
+    static func resolved(calendarID: String, cgColor: CGColor?) -> CalendarTint {
+        let system = from(cgColor: cgColor, calendarID: calendarID)
+        return Prefs.resolvedCalendarTint(id: calendarID, system: system)
+    }
+
+    private static func fromComponents(_ cg: CGColor) -> CalendarTint? {
+        guard let comps = cg.components, !comps.isEmpty else { return nil }
+        if comps.count >= 3 {
+            return CalendarTint(red: Double(comps[0]), green: Double(comps[1]), blue: Double(comps[2]))
+        }
+        // Grayscale
+        let g = Double(comps[0])
+        return CalendarTint(red: g, green: g, blue: g)
+    }
+
+    /// Stable distinct color when EventKit has no color.
+    private static func hashed(from id: String) -> CalendarTint {
+        let palette: [CalendarTint] = [
+            CalendarTint(red: 0.95, green: 0.35, blue: 0.35),
+            CalendarTint(red: 0.95, green: 0.55, blue: 0.15),
+            CalendarTint(red: 0.95, green: 0.80, blue: 0.15),
+            CalendarTint(red: 0.35, green: 0.75, blue: 0.35),
+            CalendarTint(red: 0.20, green: 0.70, blue: 0.85),
+            CalendarTint(red: 0.40, green: 0.45, blue: 0.95),
+            CalendarTint(red: 0.70, green: 0.35, blue: 0.90),
+            CalendarTint(red: 0.90, green: 0.40, blue: 0.65)
+        ]
+        var hash: UInt64 = 5381
+        for byte in id.utf8 {
+            hash = ((hash << 5) &+ hash) &+ UInt64(byte)
+        }
+        return palette[Int(hash % UInt64(palette.count))]
+    }
+}
+
+struct DayCueCalendar: Identifiable, Equatable {
+    let id: String
+    let name: String
+    /// Color from Calendar.app / EventKit (before Preferences override).
+    let systemTint: CalendarTint
+    /// Effective fill color (override if set).
+    let tint: CalendarTint
+}
 
 struct Meeting: Identifiable, Equatable {
     let id: String
     let title: String
     let start: Date
     let end: Date
+    let calendarID: String
     let calendarName: String
+    let calendarTint: CalendarTint
     /// Zoom / Meet / other join URL scraped from the event (Start preferred over Join for Zoom).
     let joinURL: URL?
     let isAllDay: Bool
 
     /// Back-compat alias used by older call sites.
     var zoomURL: URL? { joinURL }
+
+    var isZoomMeeting: Bool {
+        guard let joinURL else { return false }
+        return JoinLinkFinder.isZoomURL(joinURL)
+    }
 
     var isHappening: Bool {
         let now = Date()
@@ -50,12 +157,15 @@ struct Meeting: Identifiable, Equatable {
     }
 
     static func from(_ event: EKEvent) -> Meeting {
-        Meeting(
+        let calID = event.calendar?.calendarIdentifier ?? "unknown"
+        return Meeting(
             id: event.eventIdentifier ?? UUID().uuidString,
             title: event.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Untitled",
             start: event.startDate,
             end: event.endDate,
+            calendarID: calID,
             calendarName: event.calendar?.title ?? "Calendar",
+            calendarTint: CalendarTint.resolved(calendarID: calID, cgColor: event.calendar?.cgColor),
             joinURL: JoinLinkFinder.find(
                 url: event.url,
                 location: event.location,
@@ -207,10 +317,12 @@ enum JoinLinkFinder {
         return false
     }
 
-    private static func isZoom(_ url: URL) -> Bool {
+    static func isZoomURL(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
         return host == "zoom.us" || host.hasSuffix(".zoom.us")
     }
+
+    private static func isZoom(_ url: URL) -> Bool { isZoomURL(url) }
 
     private static func htmlUnescape(_ text: String) -> String {
         text

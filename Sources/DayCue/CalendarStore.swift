@@ -4,6 +4,7 @@ import Combine
 
 final class CalendarStore: ObservableObject {
     @Published private(set) var meetings: [Meeting] = []
+    @Published private(set) var calendars: [DayCueCalendar] = []
     @Published private(set) var authStatus: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
     @Published private(set) var authError: String?
     @Published private(set) var lastRefresh: Date?
@@ -11,6 +12,7 @@ final class CalendarStore: ObservableObject {
     private let store = EKEventStore()
     private var refreshTimer: Timer?
     private var changeObserver: NSObjectProtocol?
+    private var prefsObserver: NSObjectProtocol?
 
     func start() {
         Task { await bootstrapAccess() }
@@ -24,6 +26,13 @@ final class CalendarStore: ObservableObject {
         ) { [weak self] _ in
             Task { await self?.refresh() }
         }
+        prefsObserver = NotificationCenter.default.addObserver(
+            forName: .dayCueCalendarsChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { await self?.refresh() }
+        }
     }
 
     func stop() {
@@ -32,6 +41,10 @@ final class CalendarStore: ObservableObject {
         if let changeObserver {
             NotificationCenter.default.removeObserver(changeObserver)
             self.changeObserver = nil
+        }
+        if let prefsObserver {
+            NotificationCenter.default.removeObserver(prefsObserver)
+            self.prefsObserver = nil
         }
     }
 
@@ -120,13 +133,36 @@ final class CalendarStore: ObservableObject {
         let start = cal.startOfDay(for: Date())
         guard let end = cal.date(byAdding: .day, value: 1, to: start) else { return }
 
-        let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
-        let events = store.events(matching: predicate)
-            .filter { !$0.isAllDay }
-            .sorted { $0.startDate < $1.startDate }
+        let ekCalendars = store.calendars(for: .event)
+        let available = ekCalendars
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            .map { cal in
+                let system = CalendarTint.from(cgColor: cal.cgColor, calendarID: cal.calendarIdentifier)
+                return DayCueCalendar(
+                    id: cal.calendarIdentifier,
+                    name: cal.title,
+                    systemTint: system,
+                    tint: Prefs.resolvedCalendarTint(id: cal.calendarIdentifier, system: system)
+                )
+            }
 
-        let mapped = events.map(Meeting.from)
+        let ekEnabled = ekCalendars.filter { Prefs.isCalendarEnabled($0.calendarIdentifier) }
+        let mapped: [Meeting]
+        if ekCalendars.isEmpty {
+            mapped = []
+        } else if ekEnabled.isEmpty {
+            // User turned every calendar off.
+            mapped = []
+        } else {
+            let predicate = store.predicateForEvents(withStart: start, end: end, calendars: ekEnabled)
+            mapped = store.events(matching: predicate)
+                .filter { !$0.isAllDay }
+                .sorted { $0.startDate < $1.startDate }
+                .map(Meeting.from)
+        }
+
         await MainActor.run {
+            self.calendars = available
             self.meetings = mapped
             self.lastRefresh = Date()
             self.authStatus = EKEventStore.authorizationStatus(for: .event)

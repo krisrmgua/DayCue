@@ -3,6 +3,7 @@ import SwiftUI
 
 extension Notification.Name {
     static let dayCueMenuBarIconChanged = Notification.Name("dayCueMenuBarIconChanged")
+    static let dayCueCalendarsChanged = Notification.Name("dayCueCalendarsChanged")
 }
 
 enum MenuBarIconChoice: String, CaseIterable, Identifiable {

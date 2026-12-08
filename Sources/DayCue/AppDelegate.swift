@@ -59,8 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let root = PopoverView(
             store: store,
             onPreferences: { [weak self] in
-                self?.popover.performClose(nil)
-                self?.preferences.show()
+                guard let self else { return }
+                self.popover.performClose(nil)
+                self.preferences.show(store: self.store)
             },
             onQuit: {
                 NSApp.terminate(nil)
@@ -134,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func openPreferences() {
         popover.performClose(nil)
-        preferences.show()
+        preferences.show(store: store)
     }
 
     private func applyMenuBarIcon() {

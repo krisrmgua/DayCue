@@ -2,6 +2,8 @@ import SwiftUI
 import ServiceManagement
 
 struct PreferencesView: View {
+    @ObservedObject var store: CalendarStore
+
     @State private var cueMinutes: Int = Prefs.cueMinutesBefore
     @State private var launchAtLogin: Bool = Prefs.launchAtLogin
     @State private var showTimeline: Bool = Prefs.showTimeline
@@ -9,6 +11,9 @@ struct PreferencesView: View {
     @State private var workdayEndHour: Int = Prefs.workdayEndHour
     @State private var cueEnabled: Bool = Prefs.cueEnabled
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
+    @State private var enabledByCalendar: [String: Bool] = [:]
+    /// Bumps when a color override changes so ColorPicker / Reset refresh.
+    @State private var colorRevision: Int = 0
 
     private let iconColumns = [GridItem(.adaptive(minimum: 72), spacing: 10)]
 
@@ -31,16 +36,18 @@ struct PreferencesView: View {
                 Toggle("Show floating cue before meetings", isOn: $cueEnabled)
                     .onChange(of: cueEnabled) { Prefs.cueEnabled = $0 }
 
-                HStack {
-                    Text("Cue appears")
-                    Spacer()
-                    Stepper(value: $cueMinutes, in: 1...60) {
+                LabeledContent("Cue appears") {
+                    HStack(spacing: 8) {
                         Text("\(cueMinutes) min before")
                             .monospacedDigit()
+                            .foregroundStyle(cueEnabled ? Color.primary : Theme.muted)
+                        Stepper("", value: $cueMinutes, in: 1...60)
+                            .labelsHidden()
+                            .fixedSize()
                     }
                     .disabled(!cueEnabled)
-                    .onChange(of: cueMinutes) { Prefs.cueMinutesBefore = $0 }
                 }
+                .onChange(of: cueMinutes) { Prefs.cueMinutesBefore = $0 }
 
                 Button("Reset cue window position") {
                     Prefs.countdownOrigin = nil
@@ -75,8 +82,74 @@ struct PreferencesView: View {
                     }
                 }
                 .onChange(of: workdayEndHour) { Prefs.workdayEndHour = $0 }
+
+                outlineColorRow(
+                    title: "Zoom outline",
+                    selection: zoomOutlineBinding,
+                    showsReset: Prefs.hasZoomOutlineOverride,
+                    onReset: {
+                        Prefs.resetZoomOutline()
+                        colorRevision += 1
+                    }
+                )
+
+                outlineColorRow(
+                    title: "Non-Zoom outline",
+                    selection: nonZoomOutlineBinding,
+                    showsReset: Prefs.hasNonZoomOutlineOverride,
+                    onReset: {
+                        Prefs.resetNonZoomOutline()
+                        colorRevision += 1
+                    }
+                )
             } header: {
                 Text("Day strip")
+            } footer: {
+                Text("Pills fill with each calendar’s color. Outlines mark Zoom vs non-Zoom meetings.")
+            }
+
+            Section {
+                if store.calendars.isEmpty {
+                    Text(CalendarStore.isAuthorized(store.authStatus)
+                         ? "No calendars found."
+                         : "Grant Calendar access to choose calendars.")
+                        .foregroundStyle(Theme.muted)
+                        .font(.system(size: 12))
+                } else {
+                    ForEach(store.calendars) { cal in
+                        HStack(spacing: 10) {
+                            Toggle(isOn: calendarBinding(for: cal.id)) {
+                                Text(cal.name)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            ColorPicker(
+                                "",
+                                selection: calendarColorBinding(for: cal),
+                                supportsOpacity: false
+                            )
+                            .labelsHidden()
+                            .frame(width: 36)
+
+                            if Prefs.hasCalendarColorOverride(cal.id) {
+                                Button("Reset") {
+                                    Prefs.clearCalendarColor(cal.id)
+                                    colorRevision += 1
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.muted)
+                                .help("Use Calendar.app’s color again")
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Calendars")
+            } footer: {
+                Text("Toggle calendars on/off and pick a fill color for the day strip. Reset restores Calendar.app’s color.")
             }
 
             Section {
@@ -90,7 +163,7 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440, height: 560)
+        .frame(width: 480, height: 720)
         .onAppear {
             cueMinutes = Prefs.cueMinutesBefore
             launchAtLogin = Prefs.launchAtLogin
@@ -99,7 +172,90 @@ struct PreferencesView: View {
             workdayEndHour = Prefs.workdayEndHour
             cueEnabled = Prefs.cueEnabled
             menuBarIcon = Prefs.menuBarIcon
+            syncCalendarToggles()
         }
+        .onChange(of: store.calendars) { _ in
+            syncCalendarToggles()
+        }
+    }
+
+    private func outlineColorRow(
+        title: String,
+        selection: Binding<Color>,
+        showsReset: Bool,
+        onReset: @escaping () -> Void
+    ) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                ColorPicker(title, selection: selection, supportsOpacity: false)
+                    .labelsHidden()
+                    .frame(width: 44, height: 24)
+                if showsReset {
+                    Button("Reset", action: onReset)
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+        }
+    }
+
+    private func calendarBinding(for id: String) -> Binding<Bool> {
+        Binding(
+            get: { enabledByCalendar[id] ?? Prefs.isCalendarEnabled(id) },
+            set: { enabled in
+                enabledByCalendar[id] = enabled
+                Prefs.setCalendarEnabled(id, enabled: enabled)
+            }
+        )
+    }
+
+    private func calendarColorBinding(for cal: DayCueCalendar) -> Binding<Color> {
+        Binding(
+            get: {
+                _ = colorRevision
+                return Prefs.resolvedCalendarTint(id: cal.id, system: cal.systemTint).color
+            },
+            set: { newColor in
+                Prefs.setCalendarColor(cal.id, tint: CalendarTint(color: newColor))
+                colorRevision += 1
+            }
+        )
+    }
+
+    private var zoomOutlineBinding: Binding<Color> {
+        Binding(
+            get: {
+                _ = colorRevision
+                return Prefs.zoomOutlineTint.color
+            },
+            set: { newColor in
+                Prefs.zoomOutlineTint = CalendarTint(color: newColor)
+                colorRevision += 1
+            }
+        )
+    }
+
+    private var nonZoomOutlineBinding: Binding<Color> {
+        Binding(
+            get: {
+                _ = colorRevision
+                return Prefs.nonZoomOutlineTint.color
+            },
+            set: { newColor in
+                Prefs.nonZoomOutlineTint = CalendarTint(color: newColor)
+                colorRevision += 1
+            }
+        )
+    }
+
+    private func syncCalendarToggles() {
+        var map: [String: Bool] = [:]
+        for cal in store.calendars {
+            map[cal.id] = Prefs.isCalendarEnabled(cal.id)
+        }
+        enabledByCalendar = map
+        colorRevision += 1
     }
 
     private func iconCell(_ choice: MenuBarIconChoice) -> some View {
@@ -169,18 +325,19 @@ struct PreferencesView: View {
 final class PreferencesWindowController {
     private var window: NSWindow?
 
-    func show() {
+    func show(store: CalendarStore) {
         if let window, window.isVisible {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
 
-        let hosting = NSHostingController(rootView: PreferencesView())
+        let hosting = NSHostingController(rootView: PreferencesView(store: store))
         let win = NSWindow(contentViewController: hosting)
         win.title = "DayCue Preferences"
-        win.styleMask = [.titled, .closable, .miniaturizable]
-        win.setContentSize(NSSize(width: 440, height: 560))
+        win.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        win.setContentSize(NSSize(width: 480, height: 720))
+        win.minSize = NSSize(width: 440, height: 520)
         win.center()
         win.isReleasedWhenClosed = false
         win.level = .floating

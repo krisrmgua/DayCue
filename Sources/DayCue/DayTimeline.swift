@@ -1,13 +1,33 @@
 import SwiftUI
 
 /// Configurable workday strip with meeting pills and a live now needle.
+/// Overlapping meetings stack into separate vertical lanes instead of covering each other.
 struct DayTimeline: View {
     let meetings: [Meeting]
+    @Binding var hoveredMeetingID: String?
     var startHour: Int = Prefs.workdayStartHour
     var endHour: Int = Prefs.workdayEndHour
 
+    private let pillHeight: CGFloat = 11
+    private let laneGap: CGFloat = 2
+    private let trackInset: CGFloat = 2
+
     private var totalMinutes: CGFloat {
         CGFloat(max(1, endHour - startHour) * 60)
+    }
+
+    private var laidOut: [LaidOutMeeting] {
+        Self.assignLanes(visibleMeetings)
+    }
+
+    private var laneCount: Int {
+        max(1, (laidOut.map(\.lane).max() ?? 0) + 1)
+    }
+
+    private var trackHeight: CGFloat {
+        CGFloat(laneCount) * pillHeight
+            + CGFloat(max(0, laneCount - 1)) * laneGap
+            + trackInset * 2
     }
 
     var body: some View {
@@ -32,34 +52,60 @@ struct DayTimeline: View {
                         .stroke(Color.primary.opacity(0.12), lineWidth: 1)
                     }
 
-                    ForEach(visibleMeetings) { meeting in
-                        let frame = pillFrame(for: meeting, width: w, height: h)
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color.black.opacity(0.35))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .strokeBorder(Theme.timelineStroke.opacity(0.85), lineWidth: 1)
-                            )
-                            .frame(width: max(3, frame.width), height: frame.height)
-                            .offset(x: frame.minX, y: frame.minY)
-                            .help("\(meeting.title)\n\(meeting.timeRangeLabel)")
+                    ForEach(laidOut) { item in
+                        let frame = pillFrame(for: item, width: w)
+                        let highlighted = hoveredMeetingID == item.meeting.id
+                        let fill = item.meeting.calendarTint.color
+                        let outline = (item.meeting.isZoomMeeting
+                            ? Prefs.zoomOutlineTint
+                            : Prefs.nonZoomOutlineTint).color
+                        Color.clear
+                            .frame(width: max(6, frame.width), height: frame.height + 4)
+                            .overlay(alignment: .center) {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(highlighted ? fill.opacity(0.95) : fill.opacity(0.78))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                            .strokeBorder(
+                                                highlighted ? outline : outline.opacity(0.95),
+                                                lineWidth: highlighted ? 2.5 : 1.5
+                                            )
+                                    )
+                                    .shadow(color: highlighted ? outline.opacity(0.45) : .clear, radius: highlighted ? 3 : 0)
+                                    .frame(width: max(3, frame.width), height: pillHeight)
+                                    .scaleEffect(highlighted ? 1.04 : 1.0, anchor: .center)
+                            }
+                            .contentShape(Rectangle())
+                            .offset(x: frame.minX, y: max(0, frame.minY - 2))
+                            .onHover { hovering in
+                                if hovering {
+                                    hoveredMeetingID = item.meeting.id
+                                } else if hoveredMeetingID == item.meeting.id {
+                                    hoveredMeetingID = nil
+                                }
+                            }
+                            .help("\(item.meeting.title)\n\(item.meeting.timeRangeLabel)")
+                            .animation(.easeOut(duration: 0.12), value: highlighted)
+                            .zIndex(highlighted ? 2 : 0)
                     }
 
                     if let nowX = nowX(now: now, width: w) {
                         Path { path in
-                            path.move(to: CGPoint(x: nowX, y: 2))
-                            path.addLine(to: CGPoint(x: nowX, y: h))
+                            path.move(to: CGPoint(x: nowX, y: 1))
+                            path.addLine(to: CGPoint(x: nowX, y: h - 1))
                         }
                         .stroke(Theme.accent, lineWidth: 1.5)
+                        .allowsHitTesting(false)
 
                         Circle()
                             .fill(Theme.accent)
                             .frame(width: 6, height: 6)
                             .offset(x: nowX - 3, y: -1)
+                            .allowsHitTesting(false)
                     }
                 }
             }
-            .frame(height: 28)
+            .frame(height: trackHeight)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -106,14 +152,13 @@ struct DayTimeline: View {
         return meeting.start < workEnd && meeting.end > workStart
     }
 
-    private func pillFrame(for meeting: Meeting, width: CGFloat, height: CGFloat) -> CGRect {
-        let startMin = clampedMinutes(meeting.start)
-        let endMin = max(startMin + 5, clampedMinutes(meeting.end))
+    private func pillFrame(for item: LaidOutMeeting, width: CGFloat) -> CGRect {
+        let startMin = clampedMinutes(item.meeting.start)
+        let endMin = max(startMin + 5, clampedMinutes(item.meeting.end))
         let x = startMin / totalMinutes * width
         let w = (endMin - startMin) / totalMinutes * width
-        let pillH: CGFloat = 14
-        let y = (height - pillH) / 2
-        return CGRect(x: x, y: y, width: w, height: pillH)
+        let y = trackInset + CGFloat(item.lane) * (pillHeight + laneGap)
+        return CGRect(x: x, y: y, width: w, height: pillHeight)
     }
 
     private func clampedMinutes(_ date: Date) -> CGFloat {
@@ -134,4 +179,37 @@ struct DayTimeline: View {
         guard mins >= start && mins <= end else { return nil }
         return (mins - start) / (end - start) * width
     }
+
+    /// Greedy lane packing: earliest start first, place in the first lane that is free.
+    private static func assignLanes(_ meetings: [Meeting]) -> [LaidOutMeeting] {
+        let sorted = meetings.sorted { lhs, rhs in
+            if lhs.start != rhs.start { return lhs.start < rhs.start }
+            return lhs.end < rhs.end
+        }
+
+        // laneEnds[i] = end time of the last meeting placed in lane i
+        var laneEnds: [Date] = []
+        var result: [LaidOutMeeting] = []
+        result.reserveCapacity(sorted.count)
+
+        for meeting in sorted {
+            var lane = 0
+            while lane < laneEnds.count && laneEnds[lane] > meeting.start {
+                lane += 1
+            }
+            if lane == laneEnds.count {
+                laneEnds.append(meeting.end)
+            } else {
+                laneEnds[lane] = meeting.end
+            }
+            result.append(LaidOutMeeting(meeting: meeting, lane: lane))
+        }
+        return result
+    }
+}
+
+private struct LaidOutMeeting: Identifiable {
+    var id: String { meeting.id }
+    let meeting: Meeting
+    let lane: Int
 }

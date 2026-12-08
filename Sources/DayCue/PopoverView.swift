@@ -8,6 +8,7 @@ struct PopoverView: View {
     var onResize: (NSSize) -> Void
 
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
+    @State private var hoveredMeetingID: String?
 
     private let maxListHeight: CGFloat = 420
 
@@ -19,6 +20,7 @@ struct PopoverView: View {
                !store.meetings.isEmpty {
                 DayTimeline(
                     meetings: store.meetings,
+                    hoveredMeetingID: $hoveredMeetingID,
                     startHour: Prefs.workdayStartHour,
                     endHour: Prefs.workdayEndHour
                 )
@@ -110,8 +112,18 @@ struct PopoverView: View {
         } else {
             let list = VStack(alignment: .leading, spacing: 0) {
                 ForEach(store.meetings) { meeting in
-                    MeetingRow(meeting: meeting) {
+                    MeetingRow(
+                        meeting: meeting,
+                        isHighlighted: hoveredMeetingID == meeting.id
+                    ) {
                         openMeeting(meeting)
+                    }
+                    .onHover { hovering in
+                        if hovering {
+                            hoveredMeetingID = meeting.id
+                        } else if hoveredMeetingID == meeting.id {
+                            hoveredMeetingID = nil
+                        }
                     }
                 }
             }
@@ -183,6 +195,7 @@ private struct PopoverSizeKey: PreferenceKey {
 
 private struct MeetingRow: View {
     let meeting: Meeting
+    var isHighlighted: Bool = false
     let onOpen: () -> Void
 
     var body: some View {
@@ -198,7 +211,7 @@ private struct MeetingRow: View {
                     .frame(width: 68, alignment: .leading)
 
                 Text(meeting.title)
-                    .font(.system(size: 12, weight: meeting.isHappening ? .semibold : .regular))
+                    .font(.system(size: 12, weight: (meeting.isHappening || isHighlighted) ? .semibold : .regular))
                     .foregroundStyle(foreground)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -208,7 +221,16 @@ private struct MeetingRow: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 3)
             .contentShape(Rectangle())
-            .opacity(meeting.isPast ? 0.45 : 1)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isHighlighted ? Theme.accent.opacity(0.16) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(isHighlighted ? Theme.accent.opacity(0.45) : Color.clear, lineWidth: 1)
+            )
+            .opacity(meeting.isPast && !isHighlighted ? 0.45 : 1)
+            .animation(.easeOut(duration: 0.12), value: isHighlighted)
         }
         .buttonStyle(.plain)
         // Do not .disabled(no Zoom) — SwiftUI greys disabled rows and made upcoming
@@ -217,6 +239,7 @@ private struct MeetingRow: View {
     }
 
     private var foreground: Color {
+        if isHighlighted { return .primary }
         if meeting.isPast { return .secondary }
         return .primary
     }

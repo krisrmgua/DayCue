@@ -13,7 +13,14 @@ enum Prefs {
         static let workdayStart = "workdayStartHour"
         static let workdayEnd = "workdayEndHour"
         static let menuBarIcon = "menuBarIcon"
+        static let disabledCalendars = "disabledCalendarIDs"
+        static let calendarColors = "calendarColorOverrides"
+        static let zoomOutline = "zoomOutlineColor"
+        static let nonZoomOutline = "nonZoomOutlineColor"
     }
+
+    private static let defaultZoomOutline = CalendarTint(red: 0.00, green: 0.48, blue: 1.00)      // Theme.neonBlue
+    private static let defaultNonZoomOutline = CalendarTint(red: 0.00, green: 0.90, blue: 0.74)  // Theme.neonTeal
 
     /// Minutes before a meeting when the floating cue appears.
     static var cueMinutesBefore: Int {
@@ -93,5 +100,106 @@ enum Prefs {
             defaults.set(newValue.rawValue, forKey: Key.menuBarIcon)
             NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
         }
+    }
+
+    /// Calendar identifiers the user turned off in Preferences. Missing = enabled.
+    static var disabledCalendarIDs: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.disabledCalendars) ?? []) }
+        set {
+            defaults.set(Array(newValue).sorted(), forKey: Key.disabledCalendars)
+            NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+        }
+    }
+
+    static func isCalendarEnabled(_ calendarID: String) -> Bool {
+        !disabledCalendarIDs.contains(calendarID)
+    }
+
+    static func setCalendarEnabled(_ calendarID: String, enabled: Bool) {
+        var disabled = disabledCalendarIDs
+        if enabled {
+            disabled.remove(calendarID)
+        } else {
+            disabled.insert(calendarID)
+        }
+        disabledCalendarIDs = disabled
+    }
+
+    /// Per-calendar fill overrides as `#RRGGBB` keyed by calendar identifier.
+    private static var calendarColorOverrides: [String: String] {
+        get { defaults.dictionary(forKey: Key.calendarColors) as? [String: String] ?? [:] }
+        set {
+            defaults.set(newValue, forKey: Key.calendarColors)
+            NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+        }
+    }
+
+    static func hasCalendarColorOverride(_ calendarID: String) -> Bool {
+        calendarColorOverrides[calendarID] != nil
+    }
+
+    static func resolvedCalendarTint(id calendarID: String, system: CalendarTint) -> CalendarTint {
+        if let hex = calendarColorOverrides[calendarID], let tint = CalendarTint(hex: hex) {
+            return tint
+        }
+        return system
+    }
+
+    static func setCalendarColor(_ calendarID: String, tint: CalendarTint) {
+        var map = calendarColorOverrides
+        map[calendarID] = tint.hex
+        calendarColorOverrides = map
+    }
+
+    static func clearCalendarColor(_ calendarID: String) {
+        var map = calendarColorOverrides
+        map.removeValue(forKey: calendarID)
+        calendarColorOverrides = map
+    }
+
+    static var zoomOutlineTint: CalendarTint {
+        get {
+            if let hex = defaults.string(forKey: Key.zoomOutline),
+               let tint = CalendarTint(hex: hex) {
+                return tint
+            }
+            return defaultZoomOutline
+        }
+        set {
+            defaults.set(newValue.hex, forKey: Key.zoomOutline)
+            NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+        }
+    }
+
+    static var nonZoomOutlineTint: CalendarTint {
+        get {
+            if let hex = defaults.string(forKey: Key.nonZoomOutline),
+               let tint = CalendarTint(hex: hex) {
+                return tint
+            }
+            return defaultNonZoomOutline
+        }
+        set {
+            defaults.set(newValue.hex, forKey: Key.nonZoomOutline)
+            NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+        }
+    }
+
+    static var hasZoomOutlineOverride: Bool {
+        defaults.string(forKey: Key.zoomOutline) != nil
+    }
+
+    static var hasNonZoomOutlineOverride: Bool {
+        defaults.string(forKey: Key.nonZoomOutline) != nil
+    }
+
+    static func resetZoomOutline() {
+        defaults.removeObject(forKey: Key.zoomOutline)
+        NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
+    }
+
+    static func resetNonZoomOutline() {
+        defaults.removeObject(forKey: Key.nonZoomOutline)
+        NotificationCenter.default.post(name: .dayCueCalendarsChanged, object: nil)
     }
 }
