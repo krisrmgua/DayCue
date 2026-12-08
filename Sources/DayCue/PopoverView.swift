@@ -1,44 +1,55 @@
 import SwiftUI
 import EventKit
-import ServiceManagement
 
 struct PopoverView: View {
     @ObservedObject var store: CalendarStore
-    @State private var cueMinutes: Int = Prefs.cueMinutesBefore
-    @State private var launchAtLogin: Bool = Prefs.launchAtLogin
+    var onPreferences: () -> Void
     var onQuit: () -> Void
+    var onResize: (NSSize) -> Void
+
+    private let maxListHeight: CGFloat = 420
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Divider()
+            if CalendarStore.isAuthorized(store.authStatus),
+               Prefs.showTimeline,
+               !store.meetings.isEmpty {
+                DayTimeline(
+                    meetings: store.meetings,
+                    startHour: Prefs.workdayStartHour,
+                    endHour: Prefs.workdayEndHour
+                )
+            }
             content
             Divider()
             footer
         }
         .frame(width: Theme.popoverWidth)
-        .onAppear {
-            cueMinutes = Prefs.cueMinutesBefore
-            launchAtLogin = Prefs.launchAtLogin
+        .fixedSize(horizontal: true, vertical: true)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: PopoverSizeKey.self, value: geo.size)
+            }
+        )
+        .onPreferenceChange(PopoverSizeKey.self) { size in
+            guard size.width > 0, size.height > 0 else { return }
+            onResize(NSSize(width: Theme.popoverWidth, height: ceil(size.height)))
         }
     }
 
     private var header: some View {
-        HStack {
-            Label("Today", systemImage: "calendar")
-                .font(.system(size: 13, weight: .semibold))
-            Spacer()
-            Text(dayLabel)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.muted)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        Text("Today (\(dayLabel))")
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.muted)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 2)
     }
 
     private var dayLabel: String {
         let f = DateFormatter()
-        f.dateFormat = "EEE MMM d"
+        f.dateFormat = "EEE, d MMM"
         return f.string(from: Date())
     }
 
@@ -50,7 +61,7 @@ struct PopoverView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Grant Calendar Access") {
+                Button("Grant Full Access") {
                     Task { await store.requestAccessAndRefresh() }
                 }
                 .buttonStyle(.borderedProminent)
@@ -62,75 +73,72 @@ struct PopoverView: View {
                 }
                 .buttonStyle(.link)
                 .font(.system(size: 11))
+                Text("Choose Full Access when macOS asks. Reinstalls of an unsigned build can clear this once.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.muted.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
-            .frame(minHeight: 120, alignment: .topLeading)
         } else if store.meetings.isEmpty {
             Text("No meetings today.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
                 .padding(14)
-                .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(store.meetings) { meeting in
-                        MeetingRow(meeting: meeting) {
-                            openMeeting(meeting)
-                        }
+            let list = VStack(alignment: .leading, spacing: 0) {
+                ForEach(store.meetings) { meeting in
+                    MeetingRow(meeting: meeting) {
+                        openMeeting(meeting)
                     }
                 }
-                .padding(10)
             }
-            .frame(maxHeight: 360)
+            .padding(.vertical, 4)
+
+            // Only scroll when the day is long; otherwise hug content.
+            if estimatedListHeight > maxListHeight {
+                ScrollView {
+                    list
+                }
+                .frame(height: maxListHeight)
+            } else {
+                list
+            }
         }
     }
 
+    /// Compact row ~22pt + padding.
+    private var estimatedListHeight: CGFloat {
+        CGFloat(store.meetings.count) * 22 + 8
+    }
+
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Cue before start")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted)
-                Spacer()
-                Stepper(value: $cueMinutes, in: 1...60) {
-                    Text("\(cueMinutes) min")
-                        .font(.system(size: 11, weight: .medium))
-                        .monospacedDigit()
-                        .frame(width: 48, alignment: .trailing)
-                }
-                .onChange(of: cueMinutes) { newValue in
-                    Prefs.cueMinutesBefore = newValue
-                }
+        HStack(spacing: 12) {
+            Button {
+                onPreferences()
+            } label: {
+                Label("Preferences", systemImage: "gearshape")
             }
+            .buttonStyle(.borderless)
+            .font(.system(size: 11))
 
-            Toggle("Launch at login", isOn: $launchAtLogin)
-                .font(.system(size: 11))
-                .toggleStyle(.checkbox)
-                .onChange(of: launchAtLogin) { enabled in
-                    Prefs.launchAtLogin = enabled
-                    setLaunchAtLogin(enabled)
-                }
-
-            HStack {
-                Button("Refresh") {
-                    Task { await store.refresh() }
-                }
-                .buttonStyle(.borderless)
-                .font(.system(size: 11))
-
-                Spacer()
-
-                Button("Quit DayCue") {
-                    onQuit()
-                }
-                .buttonStyle(.borderless)
-                .font(.system(size: 11))
-                .foregroundStyle(.red.opacity(0.85))
+            Button("Refresh") {
+                Task { await store.refresh() }
             }
+            .buttonStyle(.borderless)
+            .font(.system(size: 11))
+
+            Spacer()
+
+            Button("Quit") {
+                onQuit()
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 11))
+            .foregroundStyle(.red.opacity(0.85))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private func openMeeting(_ meeting: Meeting) {
@@ -138,17 +146,12 @@ struct PopoverView: View {
             NSWorkspace.shared.open(zoom)
         }
     }
+}
 
-    private func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-        } catch {
-            // Best-effort; app may not be in /Applications yet.
-        }
+private struct PopoverSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        value = nextValue()
     }
 }
 
@@ -158,55 +161,60 @@ private struct MeetingRow: View {
 
     var body: some View {
         Button(action: onOpen) {
-            HStack(alignment: .top, spacing: 10) {
-                Circle()
-                    .fill(meeting.isHappening ? Theme.accent : Color.secondary.opacity(0.35))
-                    .frame(width: 8, height: 8)
-                    .padding(.top, 5)
+            HStack(spacing: 8) {
+                statusIcon
+                    .frame(width: 16, height: 16)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(meeting.title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                    HStack(spacing: 6) {
-                        Text(meeting.timeRangeLabel)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.muted)
-                        if meeting.zoomURL != nil {
-                            Text("Zoom")
-                                .font(.system(size: 10, weight: .semibold))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Theme.accent.opacity(0.15))
-                                .foregroundStyle(Theme.accent)
-                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        }
-                    }
-                    Text(meeting.calendarName)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.muted.opacity(0.85))
-                }
+                Text(meeting.startTimeLabel)
+                    .font(.system(size: 12))
+                    .foregroundStyle(foreground)
+                    .monospacedDigit()
+                    .frame(width: 68, alignment: .leading)
+
+                Text(meeting.title)
+                    .font(.system(size: 12, weight: meeting.isHappening ? .semibold : .regular))
+                    .foregroundStyle(foreground)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
                 Spacer(minLength: 0)
-                if meeting.zoomURL != nil {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.muted)
-                        .padding(.top, 3)
-                }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(meeting.isHappening ? Theme.accent.opacity(0.08) : Color.clear)
-            )
+            .padding(.horizontal, 12)
+            .padding(.vertical, 3)
             .contentShape(Rectangle())
+            .opacity(meeting.isPast ? 0.45 : 1)
         }
         .buttonStyle(.plain)
         .disabled(meeting.zoomURL == nil)
-        .opacity(meeting.zoomURL == nil ? 0.85 : 1)
-        .help(meeting.zoomURL == nil ? "No Zoom link found" : "Open Zoom")
+        .help(meeting.zoomURL == nil ? meeting.timeRangeLabel : "Open Zoom · \(meeting.timeRangeLabel)")
+    }
+
+    private var foreground: Color {
+        if meeting.isPast { return .secondary }
+        return .primary
+    }
+
+    @ViewBuilder
+    private var statusIcon: some View {
+        if meeting.zoomURL != nil {
+            ZoomGlyph()
+        } else {
+            Circle()
+                .fill(Theme.timelineStroke)
+                .frame(width: 8, height: 8)
+        }
+    }
+}
+
+private struct ZoomGlyph: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(Theme.zoomBlue)
+            Image(systemName: "video.fill")
+                .font(.system(size: 7, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 14, height: 14)
     }
 }

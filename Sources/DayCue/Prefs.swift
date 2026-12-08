@@ -5,9 +5,13 @@ enum Prefs {
 
     private enum Key {
         static let cueMinutes = "cueMinutesBefore"
+        static let cueEnabled = "cueEnabled"
         static let panelX = "countdownPanelX"
         static let panelY = "countdownPanelY"
         static let launchAtLogin = "launchAtLogin"
+        static let showTimeline = "showTimeline"
+        static let workdayStart = "workdayStartHour"
+        static let workdayEnd = "workdayEndHour"
     }
 
     /// Minutes before a meeting when the floating cue appears.
@@ -17,6 +21,14 @@ enum Prefs {
             return v ?? 5
         }
         set { defaults.set(max(1, min(60, newValue)), forKey: Key.cueMinutes) }
+    }
+
+    static var cueEnabled: Bool {
+        get {
+            if defaults.object(forKey: Key.cueEnabled) == nil { return true }
+            return defaults.bool(forKey: Key.cueEnabled)
+        }
+        set { defaults.set(newValue, forKey: Key.cueEnabled) }
     }
 
     static var countdownOrigin: CGPoint? {
@@ -42,5 +54,29 @@ enum Prefs {
     static var launchAtLogin: Bool {
         get { defaults.bool(forKey: Key.launchAtLogin) }
         set { defaults.set(newValue, forKey: Key.launchAtLogin) }
+    }
+
+    static var showTimeline: Bool {
+        get {
+            if defaults.object(forKey: Key.showTimeline) == nil { return true }
+            return defaults.bool(forKey: Key.showTimeline)
+        }
+        set { defaults.set(newValue, forKey: Key.showTimeline) }
+    }
+
+    static var workdayStartHour: Int {
+        get {
+            let v = defaults.object(forKey: Key.workdayStart) as? Int
+            return v ?? 9
+        }
+        set { defaults.set(max(0, min(22, newValue)), forKey: Key.workdayStart) }
+    }
+
+    static var workdayEndHour: Int {
+        get {
+            let v = defaults.object(forKey: Key.workdayEnd) as? Int
+            return v ?? 17
+        }
+        set { defaults.set(max(1, min(23, newValue)), forKey: Key.workdayEnd) }
     }
 }

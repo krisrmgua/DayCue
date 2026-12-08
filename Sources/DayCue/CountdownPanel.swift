@@ -5,23 +5,48 @@ import SwiftUI
 final class CountdownPanelController {
     private var panel: NSPanel?
     private var hosting: NSHostingView<CountdownView>?
-    private var tickTimer: Timer?
+    private var endWatcher: Timer?
     private var currentMeetingID: String?
-    private var dragMonitor: Any?
+    private var currentMeetingEnd: Date?
+    private var currentZoomURL: URL?
+    /// Meeting IDs the user dismissed with the X for this run / until that meeting ends.
+    private var dismissedIDs: Set<String> = []
 
     func update(meeting: Meeting?, cueMinutes: Int) {
+        // Always drop the cue once the meeting being shown is over.
+        if closeIfPastEnd() {
+            // Fall through so a later meeting can still cue if it's in window.
+        }
+
         guard let meeting else {
-            hide()
+            hide(clearCurrent: true)
             return
         }
 
         let now = Date()
-        let secondsUntil = meeting.start.timeIntervalSince(now)
 
-        // Show from cue window until meeting ends (while in progress, show "now").
+        // Drop dismissals for meetings that are over.
+        dismissedIDs = Set(dismissedIDs.filter { id in
+            id != meeting.id || meeting.end > now
+        })
+        if meeting.end <= now {
+            dismissedIDs.remove(meeting.id)
+            // Don't show a meeting that already ended.
+            if currentMeetingID == meeting.id {
+                hide(clearCurrent: true)
+            }
+            return
+        }
+
+        if dismissedIDs.contains(meeting.id) {
+            hide(clearCurrent: false)
+            return
+        }
+
+        let secondsUntil = meeting.start.timeIntervalSince(now)
         let showEarly = secondsUntil <= Double(cueMinutes * 60) && meeting.end > now
         guard showEarly else {
-            hide()
+            hide(clearCurrent: true)
             return
         }
 
@@ -29,12 +54,21 @@ final class CountdownPanelController {
             createPanel()
         }
 
+        currentZoomURL = meeting.zoomURL
+        currentMeetingEnd = meeting.end
         let remaining = max(0, secondsUntil)
         let inProgress = meeting.start <= now
         hosting?.rootView = CountdownView(
             title: meeting.title,
             remainingSeconds: remaining,
-            inProgress: inProgress
+            inProgress: inProgress,
+            hasZoom: meeting.zoomURL != nil,
+            onDoubleClick: { [weak self] in
+                self?.openZoom()
+            },
+            onDismiss: { [weak self] in
+                self?.dismissCurrent()
+            }
         )
 
         if currentMeetingID != meeting.id {
@@ -43,20 +77,51 @@ final class CountdownPanelController {
         }
 
         panel?.orderFrontRegardless()
-        ensureTick()
+        ensureEndWatcher()
     }
 
-    func hide() {
-        tickTimer?.invalidate()
-        tickTimer = nil
-        currentMeetingID = nil
+    @discardableResult
+    private func closeIfPastEnd() -> Bool {
+        guard let end = currentMeetingEnd, Date() >= end else { return false }
+        hide(clearCurrent: true)
+        return true
+    }
+
+    func hide(clearCurrent: Bool = true) {
+        if clearCurrent {
+            currentMeetingID = nil
+            currentMeetingEnd = nil
+            currentZoomURL = nil
+        }
+        endWatcher?.invalidate()
+        endWatcher = nil
         panel?.orderOut(nil)
     }
 
+    private func dismissCurrent() {
+        if let id = currentMeetingID {
+            dismissedIDs.insert(id)
+        }
+        hide(clearCurrent: false)
+        currentMeetingEnd = nil
+    }
+
+    private func openZoom() {
+        guard let url = currentZoomURL else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     private func createPanel() {
-        let view = CountdownView(title: "", remainingSeconds: 0, inProgress: false)
+        let view = CountdownView(
+            title: "",
+            remainingSeconds: 0,
+            inProgress: false,
+            hasZoom: false,
+            onDoubleClick: {},
+            onDismiss: {}
+        )
         let host = NSHostingView(rootView: view)
-        host.frame = NSRect(x: 0, y: 0, width: 260, height: 44)
+        host.frame = NSRect(x: 0, y: 0, width: 280, height: 48)
 
         let p = NSPanel(
             contentRect: host.frame,
@@ -74,10 +139,20 @@ final class CountdownPanelController {
         p.contentView = host
         p.delegate = PanelDelegate.shared
 
+        let doubleClick = NSClickGestureRecognizer(
+            target: PanelClickTarget.shared,
+            action: #selector(PanelClickTarget.handleDoubleClick(_:))
+        )
+        doubleClick.numberOfClicksRequired = 2
+        doubleClick.delaysPrimaryMouseButtonEvents = false
+        host.addGestureRecognizer(doubleClick)
+        PanelClickTarget.shared.onDoubleClick = { [weak self] in
+            self?.openZoom()
+        }
+
         hosting = host
         panel = p
 
-        // Persist position after drag.
         NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification,
             object: p,
@@ -95,7 +170,6 @@ final class CountdownPanelController {
             panel.setFrameOrigin(saved)
             return
         }
-        // Default: centered under menu bar on the main screen.
         guard let screen = NSScreen.main else { return }
         let visible = screen.visibleFrame
         let size = panel.frame.size
@@ -110,12 +184,13 @@ final class CountdownPanelController {
         return NSScreen.screens.contains { $0.visibleFrame.intersects(rect) }
     }
 
-    private func ensureTick() {
-        guard tickTimer == nil else { return }
-        tickTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            // AppDelegate drives content; this keeps the panel alive visually if needed.
-            _ = self
+    private func ensureEndWatcher() {
+        guard endWatcher == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            self?.closeIfPastEnd()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        endWatcher = timer
     }
 }
 
@@ -123,41 +198,76 @@ private final class PanelDelegate: NSObject, NSWindowDelegate {
     static let shared = PanelDelegate()
 }
 
+private final class PanelClickTarget: NSObject {
+    static let shared = PanelClickTarget()
+    var onDoubleClick: (() -> Void)?
+
+    @objc func handleDoubleClick(_ sender: NSClickGestureRecognizer) {
+        onDoubleClick?()
+    }
+}
+
 struct CountdownView: View {
     let title: String
     let remainingSeconds: TimeInterval
     let inProgress: Bool
+    let hasZoom: Bool
+    let onDoubleClick: () -> Void
+    let onDismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: inProgress ? "video.fill" : "clock.fill")
-                .foregroundStyle(Theme.accent)
-                .font(.system(size: 13, weight: .semibold))
+        ZStack(alignment: .topTrailing) {
+            HStack(spacing: 10) {
+                Image(systemName: inProgress ? "video.fill" : "clock.fill")
+                    .foregroundStyle(Theme.accent)
+                    .font(.system(size: 13, weight: .semibold))
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(subtitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                    .monospacedDigit()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.trailing, 18)
+                    Text(subtitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.muted)
+                        .monospacedDigit()
+                }
+                Spacer(minLength: 0)
+                if hasZoom {
+                    Image(systemName: "arrow.up.right.circle")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.muted)
+                }
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(width: 280, height: 48)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    )
+            )
+            .padding(2)
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white.opacity(0.95), .gray.opacity(0.55))
+                    .font(.system(size: 14))
+            }
+            .buttonStyle(.plain)
+            .help("Hide cue for this meeting")
+            .padding(.top, 4)
+            .padding(.trailing, 6)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(width: 260, height: 44)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-        )
-        .padding(2)
+        .help(hasZoom ? "Double-click to open Zoom" : "No Zoom link for this meeting")
+        .onTapGesture(count: 2) {
+            onDoubleClick()
+        }
     }
 
     private var subtitle: String {

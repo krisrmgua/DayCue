@@ -6,3 +6,6 @@ DerivedData/
 .swiftpm/
 xcuserdata/
 *.xcuserstate
+*.p12
+*.pem
+*.key

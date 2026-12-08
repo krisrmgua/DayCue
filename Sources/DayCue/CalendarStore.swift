@@ -13,7 +13,7 @@ final class CalendarStore: ObservableObject {
     private var changeObserver: NSObjectProtocol?
 
     func start() {
-        Task { await requestAccessAndRefresh() }
+        Task { await bootstrapAccess() }
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { await self?.refresh() }
         }
@@ -35,10 +35,39 @@ final class CalendarStore: ObservableObject {
         }
     }
 
-    func requestAccessAndRefresh() async {
-        await MainActor.run {
-            self.authStatus = EKEventStore.authorizationStatus(for: .event)
+    /// Launch path: never re-prompt if the user already decided.
+    /// Only calls the system dialog when status is still `.notDetermined`.
+    func bootstrapAccess() async {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        await MainActor.run { self.authStatus = status }
+
+        if Self.isAuthorized(status) {
+            await refresh()
+            return
         }
+
+        if status == .notDetermined {
+            await requestAccessAndRefresh()
+            return
+        }
+
+        // denied / restricted / writeOnly — explain, do not auto-prompt again
+        await MainActor.run {
+            self.authError = Self.message(for: status)
+            self.meetings = []
+        }
+    }
+
+    /// Explicit user action (Grant button). Safe to show the system dialog.
+    func requestAccessAndRefresh() async {
+        let before = EKEventStore.authorizationStatus(for: .event)
+        await MainActor.run { self.authStatus = before }
+
+        if Self.isAuthorized(before) {
+            await refresh()
+            return
+        }
+
         do {
             let granted: Bool
             if #available(macOS 14.0, *) {
@@ -54,16 +83,17 @@ final class CalendarStore: ObservableObject {
                     }
                 }
             }
+            let after = EKEventStore.authorizationStatus(for: .event)
             await MainActor.run {
-                self.authStatus = EKEventStore.authorizationStatus(for: .event)
-                if granted {
+                self.authStatus = after
+                if Self.isAuthorized(after) || granted {
                     self.authError = nil
                 } else {
-                    self.authError = "Calendar access denied. Enable it in System Settings → Privacy & Security → Calendars."
+                    self.authError = Self.message(for: after)
                     self.meetings = []
                 }
             }
-            if granted {
+            if Self.isAuthorized(after) || granted {
                 await refresh()
             }
         } catch {
@@ -79,6 +109,9 @@ final class CalendarStore: ObservableObject {
         guard Self.isAuthorized(status) else {
             await MainActor.run {
                 self.authStatus = status
+                if status != .notDetermined {
+                    self.authError = Self.message(for: status)
+                }
             }
             return
         }
@@ -101,7 +134,6 @@ final class CalendarStore: ObservableObject {
         }
     }
 
-    /// Next timed meeting that hasn't ended yet (in progress or upcoming).
     var nextCueMeeting: Meeting? {
         let now = Date()
         return meetings.first { $0.end > now }
@@ -112,5 +144,30 @@ final class CalendarStore: ObservableObject {
             return status == .fullAccess || status == .authorized
         }
         return status == .authorized
+    }
+
+    static func message(for status: EKAuthorizationStatus) -> String {
+        if #available(macOS 14.0, *) {
+            switch status {
+            case .fullAccess, .authorized:
+                return ""
+            case .writeOnly:
+                return "DayCue needs Full Access (not Add Events Only) to list meetings. Use Grant Full Access or System Settings → Privacy & Security → Calendars."
+            case .denied, .restricted:
+                return "Calendar access is off. Enable DayCue under System Settings → Privacy & Security → Calendars."
+            case .notDetermined:
+                return "Calendar access needed."
+            @unknown default:
+                return "Calendar access needed."
+            }
+        }
+        switch status {
+        case .authorized:
+            return ""
+        case .denied, .restricted:
+            return "Calendar access is off. Enable DayCue under System Settings → Privacy & Security → Calendars."
+        default:
+            return "Calendar access needed."
+        }
     }
 }

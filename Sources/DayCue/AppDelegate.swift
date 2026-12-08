@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let store = CalendarStore()
     private let popover = NSPopover()
     private let countdown = CountdownPanelController()
+    private let preferences = PreferencesWindowController()
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
     private var cueTimer: Timer?
@@ -45,12 +46,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func setupPopover() {
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentSize = NSSize(width: Theme.popoverWidth, height: 420)
+        popover.contentSize = NSSize(width: Theme.popoverWidth, height: 120)
         popover.animates = true
 
-        let root = PopoverView(store: store, onQuit: { [weak self] in
-            self?.quitApp()
-        })
+        let root = PopoverView(
+            store: store,
+            onPreferences: { [weak self] in
+                self?.popover.performClose(nil)
+                self?.preferences.show()
+            },
+            onQuit: {
+                NSApp.terminate(nil)
+            },
+            onResize: { [weak self] size in
+                guard let self else { return }
+                if abs(self.popover.contentSize.height - size.height) > 0.5
+                    || abs(self.popover.contentSize.width - size.width) > 0.5 {
+                    self.popover.contentSize = size
+                }
+            }
+        )
         popover.contentViewController = NSHostingController(rootView: root)
 
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
@@ -101,12 +116,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showContextMenu() {
         let menu = NSMenu()
+        menu.addItem(withTitle: "Preferences…", action: #selector(openPreferences), keyEquivalent: ",")
         menu.addItem(withTitle: "Refresh", action: #selector(refreshNow), keyEquivalent: "r")
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Quit DayCue", action: #selector(quitApp), keyEquivalent: "q")
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+    }
+
+    @objc private func openPreferences() {
+        popover.performClose(nil)
+        preferences.show()
     }
 
     @objc private func refreshNow() {
@@ -118,6 +139,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func tickCue() {
+        guard Prefs.cueEnabled else {
+            countdown.hide()
+            updateStatusTooltip()
+            return
+        }
         countdown.update(
             meeting: store.nextCueMeeting,
             cueMinutes: Prefs.cueMinutesBefore

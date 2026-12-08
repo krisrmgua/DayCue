@@ -19,6 +19,18 @@ struct Meeting: Identifiable, Equatable {
         start > Date()
     }
 
+    var isPast: Bool {
+        end <= Date()
+    }
+
+    var startTimeLabel: String {
+        if isAllDay { return "All day" }
+        let f = DateFormatter()
+        f.timeStyle = .short
+        f.dateStyle = .none
+        return f.string(from: start)
+    }
+
     var timeRangeLabel: String {
         if isAllDay { return "All day" }
         let f = DateFormatter()
