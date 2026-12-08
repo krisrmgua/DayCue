@@ -5,15 +5,16 @@ import SwiftUI
 final class CountdownPanelController {
     private var panel: NSPanel?
     private var hosting: NSHostingView<CountdownView>?
+    private var openButton: NSButton?
+    private var closeButton: NSButton?
     private var endWatcher: Timer?
     private var currentMeetingID: String?
     private var currentMeetingEnd: Date?
-    private var currentZoomURL: URL?
+    private var currentJoinURL: URL?
     /// Meeting IDs the user dismissed with the X for this run / until that meeting ends.
     private var dismissedIDs: Set<String> = []
 
     func update(meeting: Meeting?, cueMinutes: Int) {
-        // Always drop the cue once the meeting being shown is over.
         if closeIfPastEnd() {
             // Fall through so a later meeting can still cue if it's in window.
         }
@@ -25,13 +26,11 @@ final class CountdownPanelController {
 
         let now = Date()
 
-        // Drop dismissals for meetings that are over.
         dismissedIDs = Set(dismissedIDs.filter { id in
             id != meeting.id || meeting.end > now
         })
         if meeting.end <= now {
             dismissedIDs.remove(meeting.id)
-            // Don't show a meeting that already ended.
             if currentMeetingID == meeting.id {
                 hide(clearCurrent: true)
             }
@@ -54,22 +53,18 @@ final class CountdownPanelController {
             createPanel()
         }
 
-        currentZoomURL = meeting.zoomURL
+        currentJoinURL = meeting.openURL
         currentMeetingEnd = meeting.end
         let remaining = max(0, secondsUntil)
         let inProgress = meeting.start <= now
+        // SwiftUI shows the arrow glyph; AppKit button sits on top and handles the click.
         hosting?.rootView = CountdownView(
             title: meeting.title,
             remainingSeconds: remaining,
             inProgress: inProgress,
-            hasZoom: meeting.zoomURL != nil,
-            onDoubleClick: { [weak self] in
-                self?.openZoom()
-            },
-            onDismiss: { [weak self] in
-                self?.dismissCurrent()
-            }
+            hasJoinLink: meeting.joinURL != nil
         )
+        openButton?.isHidden = meeting.joinURL == nil
 
         if currentMeetingID != meeting.id {
             currentMeetingID = meeting.id
@@ -91,7 +86,7 @@ final class CountdownPanelController {
         if clearCurrent {
             currentMeetingID = nil
             currentMeetingEnd = nil
-            currentZoomURL = nil
+            currentJoinURL = nil
         }
         endWatcher?.invalidate()
         endWatcher = nil
@@ -106,9 +101,13 @@ final class CountdownPanelController {
         currentMeetingEnd = nil
     }
 
-    private func openZoom() {
-        guard let url = currentZoomURL else { return }
+    @objc private func openJoin(_ sender: Any?) {
+        guard let url = currentJoinURL else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    @objc private func dismissClicked(_ sender: Any?) {
+        dismissCurrent()
     }
 
     private func createPanel() {
@@ -116,15 +115,65 @@ final class CountdownPanelController {
             title: "",
             remainingSeconds: 0,
             inProgress: false,
-            hasZoom: false,
-            onDoubleClick: {},
-            onDismiss: {}
+            hasJoinLink: false
         )
         let host = NSHostingView(rootView: view)
-        host.frame = NSRect(x: 0, y: 0, width: 280, height: 48)
+        host.translatesAutoresizingMaskIntoConstraints = false
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 52))
+        container.wantsLayer = true
+        container.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            host.topAnchor.constraint(equalTo: container.topAnchor),
+            host.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
+
+        // AppKit buttons — reliable on nonactivating floating panels (SwiftUI often misses clicks).
+        let open = NSButton(frame: .zero)
+        open.title = ""
+        open.bezelStyle = .inline
+        open.isBordered = false
+        open.image = NSImage(systemSymbolName: "arrow.up.right.circle.fill", accessibilityDescription: "Open meeting")
+        open.imageScaling = .scaleProportionallyUpOrDown
+        open.contentTintColor = NSColor(calibratedRed: 0.16, green: 0.55, blue: 0.98, alpha: 1)
+        open.target = PanelButtonTarget.shared
+        open.action = #selector(PanelButtonTarget.openJoin(_:))
+        open.toolTip = "Open meeting link"
+        open.translatesAutoresizingMaskIntoConstraints = false
+        open.isHidden = true
+        container.addSubview(open)
+
+        let close = NSButton(frame: .zero)
+        close.title = ""
+        close.bezelStyle = .inline
+        close.isBordered = false
+        close.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Dismiss")
+        close.contentTintColor = NSColor.secondaryLabelColor
+        close.target = PanelButtonTarget.shared
+        close.action = #selector(PanelButtonTarget.dismiss(_:))
+        close.toolTip = "Hide cue for this meeting"
+        close.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(close)
+
+        NSLayoutConstraint.activate([
+            open.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
+            open.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            open.widthAnchor.constraint(equalToConstant: 28),
+            open.heightAnchor.constraint(equalToConstant: 28),
+
+            close.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
+            close.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
+            close.widthAnchor.constraint(equalToConstant: 18),
+            close.heightAnchor.constraint(equalToConstant: 18)
+        ])
+
+        PanelButtonTarget.shared.onOpen = { [weak self] in self?.openJoin(nil) }
+        PanelButtonTarget.shared.onDismiss = { [weak self] in self?.dismissClicked(nil) }
 
         let p = NSPanel(
-            contentRect: host.frame,
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 52),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -136,21 +185,13 @@ final class CountdownPanelController {
         p.hasShadow = true
         p.hidesOnDeactivate = false
         p.isMovableByWindowBackground = true
-        p.contentView = host
+        p.becomesKeyOnlyIfNeeded = true
+        p.contentView = container
         p.delegate = PanelDelegate.shared
 
-        let doubleClick = NSClickGestureRecognizer(
-            target: PanelClickTarget.shared,
-            action: #selector(PanelClickTarget.handleDoubleClick(_:))
-        )
-        doubleClick.numberOfClicksRequired = 2
-        doubleClick.delaysPrimaryMouseButtonEvents = false
-        host.addGestureRecognizer(doubleClick)
-        PanelClickTarget.shared.onDoubleClick = { [weak self] in
-            self?.openZoom()
-        }
-
         hosting = host
+        openButton = open
+        closeButton = close
         panel = p
 
         NotificationCenter.default.addObserver(
@@ -198,84 +239,83 @@ private final class PanelDelegate: NSObject, NSWindowDelegate {
     static let shared = PanelDelegate()
 }
 
-private final class PanelClickTarget: NSObject {
-    static let shared = PanelClickTarget()
-    var onDoubleClick: (() -> Void)?
+private final class PanelButtonTarget: NSObject {
+    static let shared = PanelButtonTarget()
+    var onOpen: (() -> Void)?
+    var onDismiss: (() -> Void)?
 
-    @objc func handleDoubleClick(_ sender: NSClickGestureRecognizer) {
-        onDoubleClick?()
-    }
+    @objc func openJoin(_ sender: Any?) { onOpen?() }
+    @objc func dismiss(_ sender: Any?) { onDismiss?() }
 }
 
 struct CountdownView: View {
     let title: String
     let remainingSeconds: TimeInterval
     let inProgress: Bool
-    let hasZoom: Bool
-    let onDoubleClick: () -> Void
-    let onDismiss: () -> Void
+    let hasJoinLink: Bool
 
-    private let cardWidth: CGFloat = 280
-    private let cardHeight: CGFloat = 48
+    private let cardWidth: CGFloat = 300
+    private let cardHeight: CGFloat = 52
     private let corner: CGFloat = 10
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            HStack(spacing: 10) {
-                Image(systemName: inProgress ? "video.fill" : "clock.fill")
-                    .foregroundStyle(inProgress ? Color.red.opacity(0.9) : Theme.accent)
-                    .font(.system(size: 13, weight: .semibold))
+        HStack(spacing: 10) {
+            Image(systemName: inProgress ? "video.fill" : "clock.fill")
+                .foregroundStyle(inProgress ? Color.red.opacity(0.9) : Theme.accent)
+                .font(.system(size: 13, weight: .semibold))
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.trailing, 18)
-                    Text(subtitle)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(inProgress ? Color.red.opacity(0.85) : Theme.muted)
-                        .monospacedDigit()
-                }
-                Spacer(minLength: 0)
-                if hasZoom {
-                    Image(systemName: "arrow.up.right.circle")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.muted)
-                }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.trailing, hasJoinLink ? 36 : 18)
+                Text(subtitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(inProgress ? Color.red.opacity(0.85) : Theme.muted)
+                    .monospacedDigit()
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(width: cardWidth, height: cardHeight)
-            .background(
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .fill(.ultraThinMaterial)
-            )
-            .overlay { borderOverlay }
-            .shadow(color: inProgress ? Color.red.opacity(0.35) : .clear, radius: inProgress ? 8 : 0)
-            .padding(2)
 
-            Button(action: onDismiss) {
-                Image(systemName: "xmark.circle.fill")
+            Spacer(minLength: 4)
+
+            if hasJoinLink {
+                // Visual arrow only — real click target is the AppKit button above it.
+                Image(systemName: "arrow.up.right.circle.fill")
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white.opacity(0.95), .gray.opacity(0.55))
-                    .font(.system(size: 14))
+                    .foregroundStyle(.white, Theme.zoomBlue)
+                    .font(.system(size: 22))
+                    .frame(width: 28, height: 28)
+                    .opacity(0.95)
+            } else {
+                Text("No Zoom link")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.primary.opacity(0.08))
+                    )
+                    .help("No Zoom / Meet link found in this calendar event")
             }
-            .buttonStyle(.plain)
-            .help("Hide cue for this meeting")
-            .padding(.top, 4)
-            .padding(.trailing, 6)
         }
-        .help(hasZoom ? "Double-click to open Zoom" : "No Zoom link for this meeting")
-        .onTapGesture(count: 2) {
-            onDoubleClick()
-        }
+        .padding(.leading, 12)
+        .padding(.trailing, hasJoinLink ? 8 : 10)
+        .padding(.vertical, 8)
+        .frame(width: cardWidth, height: cardHeight)
+        .background(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(.ultraThinMaterial)
+        )
+        .overlay { borderOverlay }
+        .shadow(color: inProgress ? Color.red.opacity(0.35) : .clear, radius: inProgress ? 8 : 0)
+        .padding(2)
+        .help(hasJoinLink ? "Click the arrow to join" : "No Zoom link for this meeting")
     }
 
     @ViewBuilder
     private var borderOverlay: some View {
         if inProgress {
-            // Time-driven so it keeps spinning even when rootView is replaced each second.
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { context in
                 let turns = context.date.timeIntervalSinceReferenceDate * 0.55
                 let degrees = turns.truncatingRemainder(dividingBy: 1) * 360

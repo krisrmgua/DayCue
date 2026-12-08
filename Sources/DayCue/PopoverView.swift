@@ -167,8 +167,8 @@ struct PopoverView: View {
     }
 
     private func openMeeting(_ meeting: Meeting) {
-        if let zoom = meeting.zoomURL {
-            NSWorkspace.shared.open(zoom)
+        if let url = meeting.openURL {
+            NSWorkspace.shared.open(url)
         }
     }
 }
@@ -212,7 +212,7 @@ private struct MeetingRow: View {
         .buttonStyle(.plain)
         // Do not .disabled(no Zoom) — SwiftUI greys disabled rows and made upcoming
         // non-Zoom meetings look "past". Click is a no-op without a link.
-        .help(meeting.zoomURL == nil ? "\(meeting.timeRangeLabel) · no Zoom link" : "Open Zoom · \(meeting.timeRangeLabel)")
+        .help(meeting.joinURL == nil ? "\(meeting.timeRangeLabel) · no join link" : "Open meeting · \(meeting.timeRangeLabel)")
     }
 
     private var foreground: Color {
