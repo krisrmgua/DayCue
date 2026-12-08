@@ -4,11 +4,21 @@
 
 Security fixes are applied on the latest `main` branch.
 
+## Automated scanning
+
+Public GitHub security features are enabled on this repo:
+
+- **CodeQL** (`.github/workflows/codeql.yml`) — Swift analysis on push/PR to `main`, plus a weekly schedule
+- **Secret scanning** + push protection
+- **Dependabot** security updates and weekly Actions version bumps (`.github/dependabot.yml`)
+
+Findings show up under the repo **Security** tab.
+
 ## Reporting a vulnerability
 
 Please **do not** open a public issue for security problems.
 
-Email a private report to the repository owner via GitHub (Security advisory / private vulnerability reporting on the repo), or open a draft GitHub Security Advisory.
+Use GitHub private vulnerability reporting (Security → Advisories / Report a vulnerability), or open a draft GitHub Security Advisory.
 
 Include:
 
