@@ -39,12 +39,37 @@ struct PopoverView: View {
     }
 
     private var header: some View {
-        Text("Today (\(dayLabel))")
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.muted)
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 2)
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Theme.brandCoral, Theme.brandAmber, Theme.brandTeal],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: 14, height: 14)
+                .overlay(
+                    Image(systemName: "calendar")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                )
+
+            Text("DayCue")
+                .font(.system(size: 13, weight: .semibold))
+
+            Text("·")
+                .foregroundStyle(Theme.muted)
+
+            Text("Today (\(dayLabel))")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
     }
 
     private var dayLabel: String {

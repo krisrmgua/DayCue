@@ -18,8 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.target = self
             button.action = #selector(handleStatusBarClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.image = NSImage(systemSymbolName: "calendar", accessibilityDescription: "DayCue")
-            button.image?.isTemplate = true
+            button.image = MenuBarIcon.image()
+            button.image?.isTemplate = false
             button.toolTip = "DayCue"
         }
 

@@ -215,11 +215,15 @@ struct CountdownView: View {
     let onDoubleClick: () -> Void
     let onDismiss: () -> Void
 
+    private let cardWidth: CGFloat = 280
+    private let cardHeight: CGFloat = 48
+    private let corner: CGFloat = 10
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             HStack(spacing: 10) {
                 Image(systemName: inProgress ? "video.fill" : "clock.fill")
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(inProgress ? Color.red.opacity(0.9) : Theme.accent)
                     .font(.system(size: 13, weight: .semibold))
 
                 VStack(alignment: .leading, spacing: 1) {
@@ -230,7 +234,7 @@ struct CountdownView: View {
                         .padding(.trailing, 18)
                     Text(subtitle)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.muted)
+                        .foregroundStyle(inProgress ? Color.red.opacity(0.85) : Theme.muted)
                         .monospacedDigit()
                 }
                 Spacer(minLength: 0)
@@ -242,15 +246,13 @@ struct CountdownView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .frame(width: 280, height: 48)
+            .frame(width: cardWidth, height: cardHeight)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                    )
             )
+            .overlay { borderOverlay }
+            .shadow(color: inProgress ? Color.red.opacity(0.35) : .clear, radius: inProgress ? 8 : 0)
             .padding(2)
 
             Button(action: onDismiss) {
@@ -267,6 +269,45 @@ struct CountdownView: View {
         .help(hasZoom ? "Double-click to open Zoom" : "No Zoom link for this meeting")
         .onTapGesture(count: 2) {
             onDoubleClick()
+        }
+    }
+
+    @ViewBuilder
+    private var borderOverlay: some View {
+        if inProgress {
+            // Time-driven so it keeps spinning even when rootView is replaced each second.
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { context in
+                let turns = context.date.timeIntervalSinceReferenceDate * 0.55
+                let degrees = turns.truncatingRemainder(dividingBy: 1) * 360
+                let pulse = 0.55 + 0.35 * abs(sin(context.date.timeIntervalSinceReferenceDate * 2.4))
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .strokeBorder(Color.red.opacity(0.25 * pulse), lineWidth: 2.5)
+                        .blur(radius: 1.5)
+
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .strokeBorder(
+                            AngularGradient(
+                                stops: [
+                                    .init(color: .red.opacity(0.05), location: 0.00),
+                                    .init(color: .red.opacity(0.15), location: 0.35),
+                                    .init(color: Color(red: 1, green: 0.25, blue: 0.2), location: 0.48),
+                                    .init(color: .orange.opacity(0.95), location: 0.52),
+                                    .init(color: .red.opacity(0.15), location: 0.65),
+                                    .init(color: .red.opacity(0.05), location: 1.00)
+                                ],
+                                center: .center,
+                                angle: .degrees(degrees)
+                            ),
+                            lineWidth: 2.5
+                        )
+                        .shadow(color: Color.red.opacity(0.55 * pulse), radius: 4)
+                }
+            }
+        } else {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         }
     }
 
