@@ -7,7 +7,7 @@
   <key>CFBundleDisplayName</key>
   <string>DayCue</string>
   <key>CFBundleIdentifier</key>
-  <string>com.kris.daycue</string>
+  <string>app.daycue</string>
   <key>CFBundleExecutable</key>
   <string>DayCue</string>
   <key>CFBundlePackageType</key>
@@ -21,7 +21,7 @@
   <key>LSUIElement</key>
   <true/>
   <key>NSHumanReadableCopyright</key>
-  <string>Kristopher Simmons</string>
+  <string>Copyright © DayCue</string>
   <key>NSCalendarsUsageDescription</key>
   <string>DayCue reads today's events from Calendar so it can show meetings in the menu bar and cue you before they start.</string>
   <key>NSCalendarsFullAccessUsageDescription</key>

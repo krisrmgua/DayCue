@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 APP_NAME="DayCue"
-BUNDLE_ID="com.kris.daycue"
+BUNDLE_ID="app.daycue"
 BUNDLE_DIR="$SCRIPT_DIR/build/${APP_NAME}.app"
 REQ_FILE="$SCRIPT_DIR/build/daycue.req"
 
