@@ -11,6 +11,8 @@ final class CountdownPanelController {
     private var currentMeetingID: String?
     private var currentMeetingEnd: Date?
     private var currentJoinURL: URL?
+    /// Original https Zoom link when `currentJoinURL` is a `zoommtg://` deep link.
+    private var currentHttpsFallback: URL?
     /// Meeting IDs the user dismissed with the X for this run / until that meeting ends.
     private var dismissedIDs: Set<String> = []
 
@@ -54,11 +56,17 @@ final class CountdownPanelController {
         }
 
         currentJoinURL = meeting.openURL
+        if let join = meeting.joinURL {
+            currentHttpsFallback = JoinLinkFinder.httpsFallback(from: join)
+                ?? ((join.scheme?.lowercased() == "https" || join.scheme?.lowercased() == "http") ? join : nil)
+        } else {
+            currentHttpsFallback = nil
+        }
         currentMeetingEnd = meeting.end
         let remaining = max(0, secondsUntil)
         let elapsed = max(0, now.timeIntervalSince(meeting.start))
         let inProgress = meeting.start <= now
-        // SwiftUI shows the arrow glyph; AppKit button sits on top and handles the click.
+        // SwiftUI shows the arrow glyph; AppKit handles the real click (full card + arrow).
         hosting?.rootView = CountdownView(
             title: meeting.title,
             remainingSeconds: remaining,
@@ -67,6 +75,7 @@ final class CountdownPanelController {
             hasJoinLink: meeting.joinURL != nil
         )
         openButton?.isHidden = meeting.joinURL == nil
+        openButton?.isEnabled = meeting.joinURL != nil
 
         if currentMeetingID != meeting.id {
             currentMeetingID = meeting.id
@@ -89,6 +98,7 @@ final class CountdownPanelController {
             currentMeetingID = nil
             currentMeetingEnd = nil
             currentJoinURL = nil
+            currentHttpsFallback = nil
         }
         endWatcher?.invalidate()
         endWatcher = nil
@@ -105,7 +115,7 @@ final class CountdownPanelController {
 
     @objc private func openJoin(_ sender: Any?) {
         guard let url = currentJoinURL else { return }
-        NSWorkspace.shared.open(url)
+        MeetingOpener.open(url, httpsFallback: currentHttpsFallback)
     }
 
     @objc private func dismissClicked(_ sender: Any?) {
@@ -120,11 +130,17 @@ final class CountdownPanelController {
             inProgress: false,
             hasJoinLink: false
         )
-        let host = NSHostingView(rootView: view)
+        let host = PassThroughHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
 
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 52))
+        // Click opens; drag moves. `isMovableByWindowBackground` ate clicks on the
+        // title/body so it looked pressed but never opened Zoom.
+        let container = CueCardView(frame: NSRect(x: 0, y: 0, width: 300, height: 52))
         container.wantsLayer = true
+        container.onOpen = { [weak self] in self?.openJoin(nil) }
+        container.onDragEnded = { origin in
+            Prefs.countdownOrigin = origin
+        }
         container.addSubview(host)
         NSLayoutConstraint.activate([
             host.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -133,7 +149,7 @@ final class CountdownPanelController {
             host.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
 
-        // AppKit buttons — reliable on nonactivating floating panels (SwiftUI often misses clicks).
+        // Visible arrow button — also opens. Whole card click (CueCardView) opens too.
         let open = NSButton(frame: .zero)
         open.title = ""
         open.bezelStyle = .inline
@@ -187,7 +203,7 @@ final class CountdownPanelController {
         p.backgroundColor = .clear
         p.hasShadow = true
         p.hidesOnDeactivate = false
-        p.isMovableByWindowBackground = true
+        p.isMovableByWindowBackground = false
         p.becomesKeyOnlyIfNeeded = true
         p.contentView = container
         p.delegate = PanelDelegate.shared
@@ -196,16 +212,6 @@ final class CountdownPanelController {
         openButton = open
         closeButton = close
         panel = p
-
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didMoveNotification,
-            object: p,
-            queue: .main
-        ) { [weak self] note in
-            guard let win = note.object as? NSWindow else { return }
-            Prefs.countdownOrigin = win.frame.origin
-            self?.panel = win as? NSPanel
-        }
     }
 
     private func positionPanel() {
@@ -249,6 +255,80 @@ private final class PanelButtonTarget: NSObject {
 
     @objc func openJoin(_ sender: Any?) { onOpen?() }
     @objc func dismiss(_ sender: Any?) { onDismiss?() }
+}
+
+/// Lets AppKit buttons / CueCardView receive clicks through the SwiftUI chrome.
+private final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Click opens the meeting; drag moves the cue. Replaces `isMovableByWindowBackground`,
+/// which swallowed body clicks (press feedback, no open).
+private final class CueCardView: NSView {
+    var onOpen: (() -> Void)?
+    var onDragEnded: ((NSPoint) -> Void)?
+
+    private var mouseDownPoint: NSPoint?
+    private var dragging = false
+    private let dragThreshold: CGFloat = 4
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownPoint = event.locationInWindow
+        dragging = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = mouseDownPoint, let window else { return }
+        let now = event.locationInWindow
+        if !dragging {
+            let dist = hypot(now.x - start.x, now.y - start.y)
+            guard dist >= dragThreshold else { return }
+            dragging = true
+        }
+        let screenPoint = window.convertPoint(toScreen: now)
+        let origin = NSPoint(
+            x: screenPoint.x - start.x,
+            y: screenPoint.y - start.y
+        )
+        window.setFrameOrigin(origin)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer {
+            mouseDownPoint = nil
+            dragging = false
+        }
+        if dragging {
+            if let window {
+                onDragEnded?(window.frame.origin)
+            }
+            return
+        }
+        onOpen?()
+    }
+}
+
+enum MeetingOpener {
+    static func open(_ url: URL, httpsFallback: URL? = nil) {
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open(url, configuration: config) { app, error in
+            if let error {
+                NSLog("DayCue: open \(url.absoluteString) failed: \(error.localizedDescription)")
+                if let httpsFallback {
+                    NSWorkspace.shared.open(httpsFallback)
+                }
+                return
+            }
+            if app == nil, let httpsFallback, url.scheme?.lowercased() == "zoommtg" {
+                // No handler claimed the deep link — open the https join/start page.
+                NSWorkspace.shared.open(httpsFallback)
+            }
+        }
+    }
 }
 
 struct CountdownView: View {
@@ -327,7 +407,7 @@ struct CountdownView: View {
         .overlay { borderOverlay }
         .shadow(color: inProgress ? Color.red.opacity(0.35) : .clear, radius: inProgress ? 8 : 0)
         .padding(2)
-        .help(hasJoinLink ? "Click the arrow to join" : "No Zoom link for this meeting")
+        .help(hasJoinLink ? "Click to open meeting · drag to move" : "No Zoom link for this meeting")
     }
 
     @ViewBuilder

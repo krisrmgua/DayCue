@@ -94,37 +94,44 @@ enum JoinLinkFinder {
         return scored.max(by: { $0.1 < $1.1 })?.0
     }
 
-    /// Prefer Zoom Start deep links so hosts don't hit the participant Join flow.
+    /// Best URL to hand to `NSWorkspace`. Host `/s/` + `zak=` stay as https (browser
+    /// carries host auth). Plain `/j/` links become `zoommtg://…/join` — Zoom’s
+    /// `/start` deep link often no-ops without a ZAK, which looked like a dead click.
     static func openableURL(from url: URL) -> URL {
         guard isZoom(url) else { return url }
 
         let path = url.path.lowercased()
-        // Already a host Start link (/s/… or zak=) — open as-is (browser → Zoom as host).
+        // Host Start web links — keep https so Zoom can authenticate the host.
         if path.contains("/s/") || (url.query?.contains("zak=") == true) {
             return url
         }
 
-        // Convert https://…zoom.us/j/123?pwd=… → zoommtg://zoom.us/start?confno=123&pwd=…
-        // so the desktop app starts the meeting when you're the host.
-        if let start = zoomStartDeepLink(from: url) {
-            return start
+        if let deep = zoomDesktopDeepLink(from: url) {
+            return deep
         }
         return url
     }
 
-    private static func zoomStartDeepLink(from url: URL) -> URL? {
-        let path = url.path
-        // /j/123456789 or /wc/join/123456789
-        guard let conf = path.split(separator: "/").last.map(String.init),
-              conf.range(of: #"^\d{9,12}$"#, options: .regularExpression) != nil else {
-            return nil
+    /// https join URL to fall back to when a `zoommtg://` open fails silently.
+    static func httpsFallback(from url: URL) -> URL? {
+        guard isZoom(url) else { return nil }
+        if url.scheme?.lowercased() == "http" || url.scheme?.lowercased() == "https" {
+            return url
         }
+        return nil
+    }
+
+    private static func zoomDesktopDeepLink(from url: URL) -> URL? {
+        guard let conf = zoomConferenceNumber(from: url) else { return nil }
 
         var items = URLComponents()
         items.scheme = "zoommtg"
         items.host = "zoom.us"
-        items.path = "/start"
+        // /join works for participants and for hosts already signed into Zoom
+        // (client shows Start Meeting). /start without zak often does nothing.
+        items.path = "/join"
         var query: [URLQueryItem] = [
+            URLQueryItem(name: "action", value: "join"),
             URLQueryItem(name: "confno", value: conf)
         ]
         if let pwd = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -135,6 +142,17 @@ enum JoinLinkFinder {
         }
         items.queryItems = query
         return items.url
+    }
+
+    private static func zoomConferenceNumber(from url: URL) -> String? {
+        let parts = url.path.split(separator: "/").map(String.init)
+        // /j/123…, /s/123…, /wc/join/123…
+        for part in parts.reversed() {
+            if part.range(of: #"^\d{9,13}$"#, options: .regularExpression) != nil {
+                return part
+            }
+        }
+        return nil
     }
 
     private static func score(_ url: URL, context: String) -> Int {

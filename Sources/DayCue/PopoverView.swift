@@ -164,9 +164,13 @@ struct PopoverView: View {
     }
 
     private func openMeeting(_ meeting: Meeting) {
-        if let url = meeting.openURL {
-            NSWorkspace.shared.open(url)
-        }
+        guard let url = meeting.openURL else { return }
+        let https: URL? = {
+            guard let join = meeting.joinURL else { return nil }
+            return JoinLinkFinder.httpsFallback(from: join)
+                ?? ((join.scheme?.lowercased() == "https" || join.scheme?.lowercased() == "http") ? join : nil)
+        }()
+        MeetingOpener.open(url, httpsFallback: https)
     }
 }
 
