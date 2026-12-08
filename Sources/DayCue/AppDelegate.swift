@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
     private var cueTimer: Timer?
+    /// Meeting already alerted this run, so the 1s tick does not replay the sound.
+    private var alertedMeetingID: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -154,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func tickCue() {
+        playAlertIfNeeded()
         guard Prefs.cueEnabled else {
             countdown.hide()
             updateStatusTooltip()
@@ -164,6 +167,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             cueMinutes: Prefs.cueMinutesBefore
         )
         updateStatusTooltip()
+    }
+
+    private func playAlertIfNeeded() {
+        guard Prefs.alertEnabled else { return }
+        let now = Date()
+        let lead = TimeInterval(Prefs.alertMinutesBefore * 60)
+        guard let meeting = store.meetings.first(where: { meeting in
+            guard !meeting.isAllDay, meeting.end > now else { return false }
+            let trigger = meeting.start.addingTimeInterval(-lead)
+            return now >= trigger && now < trigger.addingTimeInterval(30)
+        }) else { return }
+        guard alertedMeetingID != meeting.id else { return }
+        alertedMeetingID = meeting.id
+        Prefs.alertSound.play()
     }
 
     private func updateStatusTooltip() {

@@ -18,6 +18,9 @@ enum Prefs {
         static let disabledCalendars = "disabledCalendarIDs"
         static let calendarColors = "calendarColorOverrides"
         static let showTimelineZoomIcon = "showTimelineZoomIcon"
+        static let alertEnabled = "alertEnabled"
+        static let alertMinutes = "alertMinutesBefore"
+        static let alertSound = "alertSound"
     }
 
     static func notifyAppearanceChanged() {
@@ -189,5 +192,34 @@ enum Prefs {
             defaults.set(newValue, forKey: Key.showTimelineZoomIcon)
             notifyAppearanceChanged()
         }
+    }
+
+    /// Play a sound before a meeting starts.
+    static var alertEnabled: Bool {
+        get {
+            if defaults.object(forKey: Key.alertEnabled) == nil { return true }
+            return defaults.bool(forKey: Key.alertEnabled)
+        }
+        set { defaults.set(newValue, forKey: Key.alertEnabled) }
+    }
+
+    /// 0 = at start. Clamped to 0...10.
+    static var alertMinutesBefore: Int {
+        get {
+            let v = defaults.object(forKey: Key.alertMinutes) as? Int
+            return v ?? 0
+        }
+        set { defaults.set(max(0, min(10, newValue)), forKey: Key.alertMinutes) }
+    }
+
+    static var alertSound: AlertSound {
+        get {
+            if let raw = defaults.string(forKey: Key.alertSound),
+               let sound = AlertSound(rawValue: raw) {
+                return sound
+            }
+            return .ping
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.alertSound) }
     }
 }

@@ -10,6 +10,9 @@ struct PreferencesView: View {
     @State private var workdayStartHour: Int = Prefs.workdayStartHour
     @State private var workdayEndHour: Int = Prefs.workdayEndHour
     @State private var cueEnabled: Bool = Prefs.cueEnabled
+    @State private var alertEnabled: Bool = Prefs.alertEnabled
+    @State private var alertMinutes: Int = Prefs.alertMinutesBefore
+    @State private var alertSound: AlertSound = Prefs.alertSound
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
     @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
     @State private var showTimelineZoomIcon: Bool = Prefs.showTimelineZoomIcon
@@ -64,6 +67,41 @@ struct PreferencesView: View {
                 Text("Meeting cue")
             } footer: {
                 Text("Tiny always-on-top window with the meeting name and countdown. Drag it; DayCue remembers where you left it.")
+            }
+
+            Section {
+                Toggle("Play alert sound", isOn: $alertEnabled)
+                    .onChange(of: alertEnabled) { Prefs.alertEnabled = $0 }
+
+                LabeledContent("Alert") {
+                    HStack(spacing: 8) {
+                        Text(alertMinutes == 0 ? "at start" : "\(alertMinutes) min before")
+                            .monospacedDigit()
+                            .foregroundStyle(alertEnabled ? Color.primary : Theme.muted)
+                        Stepper("", value: $alertMinutes, in: 0...10)
+                            .labelsHidden()
+                            .fixedSize()
+                    }
+                    .disabled(!alertEnabled)
+                }
+                .onChange(of: alertMinutes) { Prefs.alertMinutesBefore = $0 }
+
+                Picker("Sound", selection: $alertSound) {
+                    ForEach(AlertSound.allCases) { sound in
+                        Text(sound.title).tag(sound)
+                    }
+                }
+                .disabled(!alertEnabled)
+                .onChange(of: alertSound) { Prefs.alertSound = $0 }
+
+                Button("Play sound") {
+                    alertSound.play()
+                }
+                .disabled(!alertEnabled)
+            } header: {
+                Text("Meeting alert")
+            } footer: {
+                Text("Plays once when a meeting is about to start. 0 minutes means at the start time.")
             }
 
             Section {
@@ -161,6 +199,9 @@ struct PreferencesView: View {
             workdayStartHour = Prefs.workdayStartHour
             workdayEndHour = Prefs.workdayEndHour
             cueEnabled = Prefs.cueEnabled
+            alertEnabled = Prefs.alertEnabled
+            alertMinutes = Prefs.alertMinutesBefore
+            alertSound = Prefs.alertSound
             menuBarIcon = Prefs.menuBarIcon
             menuBarIconWhite = Prefs.menuBarIconWhite
             showTimelineZoomIcon = Prefs.showTimelineZoomIcon
