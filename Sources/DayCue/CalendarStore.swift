@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import EventKit
 import Combine
@@ -13,10 +14,15 @@ final class CalendarStore: ObservableObject {
     @Published private(set) var authError: String?
     @Published private(set) var lastRefresh: Date?
 
+    /// Poll interval for new / moved meetings (Google sync often skips live EventKit pings).
+    static let refreshInterval: TimeInterval = 60
+
     private let store = EKEventStore()
     private var refreshTimer: Timer?
     private var changeObserver: NSObjectProtocol?
     private var prefsObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var changeRefreshWorkItem: DispatchWorkItem?
 
     var isViewingToday: Bool {
         Calendar.current.isDateInToday(viewedDay)
@@ -24,18 +30,30 @@ final class CalendarStore: ObservableObject {
 
     func start() {
         Task { await bootstrapAccess() }
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+
+        // `.common` so the timer still fires while menus / tracking run loops are active.
+        let timer = Timer(timeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
             Task { await self?.refresh() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTimer = timer
+
         changeObserver = NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged,
             object: store,
             queue: .main
         ) { [weak self] _ in
-            Task { await self?.refresh() }
+            self?.scheduleDebouncedRefresh()
         }
         prefsObserver = NotificationCenter.default.addObserver(
             forName: .dayCueCalendarsChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { await self?.refresh() }
+        }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -46,6 +64,8 @@ final class CalendarStore: ObservableObject {
     func stop() {
         refreshTimer?.invalidate()
         refreshTimer = nil
+        changeRefreshWorkItem?.cancel()
+        changeRefreshWorkItem = nil
         if let changeObserver {
             NotificationCenter.default.removeObserver(changeObserver)
             self.changeObserver = nil
@@ -54,6 +74,20 @@ final class CalendarStore: ObservableObject {
             NotificationCenter.default.removeObserver(prefsObserver)
             self.prefsObserver = nil
         }
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
+    }
+
+    /// EventKit change storms (Google sync) → one refresh shortly after the burst.
+    private func scheduleDebouncedRefresh() {
+        changeRefreshWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { await self?.refresh() }
+        }
+        changeRefreshWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
     /// Launch path: never re-prompt if the user already decided.
@@ -214,8 +248,11 @@ final class CalendarStore: ObservableObject {
         let start = cal.startOfDay(for: day)
         guard let end = cal.date(byAdding: .day, value: 1, to: start) else { return [] }
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
+        // EventKit’s predicate can include recurring instances outside the range —
+        // keep only events that actually overlap this local calendar day.
         return store.events(matching: predicate)
             .filter { !$0.isAllDay }
+            .filter { $0.startDate < end && $0.endDate > start }
             .sorted { $0.startDate < $1.startDate }
             .map(Meeting.from)
     }

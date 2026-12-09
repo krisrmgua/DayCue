@@ -16,10 +16,15 @@ final class FloatingTimelinePanelController: NSObject, NSWindowDelegate {
             return
         }
 
-        let signature = meetings.map(\.id).joined(separator: "|")
+        // Include times + local day so reschedules / midnight rollover refresh the strip.
+        let dayKey = ISO8601DateFormatter().string(from: Calendar.current.startOfDay(for: Date()))
+        let signature = meetings.map {
+            "\($0.id):\($0.start.timeIntervalSince1970)-\($0.end.timeIntervalSince1970):\($0.title)"
+        }.joined(separator: "|")
             + "|\(Prefs.workdayStartHour)-\(Prefs.workdayEndHour)"
             + "|\(Prefs.showTimelineZoomIcon)"
             + "|compact-\(Int(Theme.floatingTimelineWidth))-noheader-tooltip-panel"
+            + "|\(dayKey)"
 
         if panel == nil {
             createPanel(meetings: meetings)
@@ -28,10 +33,17 @@ final class FloatingTimelinePanelController: NSObject, NSWindowDelegate {
         }
 
         if signature != lastSignature {
-            // Recreate so width / compact metrics apply cleanly.
-            hide()
-            createPanel(meetings: meetings)
-            lastSignature = signature
+            // Prefer in-place update so position stays put when a meeting moves off today.
+            if let hosting, let hoverBridge {
+                hosting.rootView = FloatingTimelineCard(meetings: meetings, hoverBridge: hoverBridge)
+                resizeToFit()
+                lastSignature = signature
+            } else {
+                hide()
+                createPanel(meetings: meetings)
+                lastSignature = signature
+            }
+            panel?.orderFrontRegardless()
             return
         }
 
