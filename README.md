@@ -20,10 +20,10 @@ Day strip (9 AM–5 PM) at a glance:
   <img src="docs/screenshots/day-strip.png" alt="Workday timeline strip" width="520" />
 </p>
 
-Menu bar icon choices:
+Menu bar icon choices (color + white sets):
 
 <p align="center">
-  <img src="docs/screenshots/menubar-icons.png" alt="DayCue menubar icon set" width="480" />
+  <img src="docs/screenshots/menubar-icons.png" alt="DayCue menubar icon set — all 10 color and white glyphs" width="560" />
 </p>
 
 ## Features
