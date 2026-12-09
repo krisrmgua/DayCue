@@ -6,10 +6,13 @@ import Combine
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private let store = CalendarStore()
+    private let jiraStore = JiraStore()
     private let popover = NSPopover()
     private let countdown = CountdownPanelController()
     private let floatingTimeline = FloatingTimelinePanelController()
     private let preferences = PreferencesWindowController()
+    private let jiraHoverBridge = JiraHoverBridge()
+    private let jiraTooltip = JiraTooltipController()
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
     private var cueTimer: Timer?
@@ -74,8 +77,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.syncFloatingTimeline()
         }
 
+        NotificationCenter.default.addObserver(
+            forName: .dayCueJiraChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { await self?.jiraStore.refresh() }
+        }
+
         setupPopover()
         store.start()
+        jiraStore.start()
 
         // Push new / rescheduled meetings to the floating strip as soon as the store refreshes.
         store.$meetings
@@ -99,17 +111,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if CommandLine.arguments.contains("--open-preferences") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                 guard let self else { return }
-                self.preferences.show(store: self.store)
+                self.preferences.show(store: self.store, jiraStore: self.jiraStore)
             }
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         store.stop()
+        jiraStore.stop()
         cueTimer?.invalidate()
         flashTimer?.invalidate()
         countdown.hide()
         floatingTimeline.hide()
+        jiraTooltip.hide()
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         if let localClickMonitor { NSEvent.removeMonitor(localClickMonitor) }
     }
@@ -120,12 +134,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentSize = NSSize(width: Theme.popoverWidth, height: 120)
         popover.animates = true
 
+        jiraTooltip.attach(
+            bridge: jiraHoverBridge,
+            popoverContentScreenRect: { [weak self] in
+                guard let view = self?.popover.contentViewController?.view,
+                      let window = view.window else { return nil }
+                // Use content bounds, not the popover window frame (that includes empty chrome).
+                let inWindow = view.convert(view.bounds, to: nil)
+                return window.convertToScreen(inWindow)
+            },
+            // Keep NSPopover from auto-closing while the external tooltip is in use.
+            // Outside-click monitors still dismiss both (they ignore this flag).
+            holdPopover: { [weak self] in
+                self?.popover.behavior = .applicationDefined
+            },
+            releasePopover: { [weak self] in
+                self?.popover.behavior = .transient
+            }
+        )
+
         let root = PopoverView(
             store: store,
+            jiraStore: jiraStore,
+            jiraHoverBridge: jiraHoverBridge,
+            onHoldPopover: { [weak self] in
+                self?.jiraTooltip.hide()
+                self?.popover.behavior = .applicationDefined
+            },
+            onReleasePopover: { [weak self] in
+                self?.popover.behavior = .transient
+            },
             onPreferences: { [weak self] in
                 guard let self else { return }
-                self.popover.performClose(nil)
-                self.preferences.show(store: self.store)
+                self.closePopoverAndTooltip()
+                self.preferences.show(store: self.store, jiraStore: self.jiraStore)
             },
             onQuit: {
                 NSApp.terminate(nil)
@@ -140,26 +182,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         )
         popover.contentViewController = NSHostingController(rootView: root)
 
+        // Menu bar apps often stay "active" enough that NSPopover.transient will not
+        // auto-dismiss on desktop clicks — always tear down on outside mouse-downs.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
-            guard let self, self.popover.isShown else { return }
-            self.popover.performClose(nil)
+            self?.closePopoverAndTooltip()
         }
 
         localClickMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] event in
-            if let self,
-               self.popover.isShown,
-               let clicked = event.window,
-               clicked !== self.popover.contentViewController?.view.window,
-               clicked !== self.statusItem.button?.window,
-               clicked.level.rawValue < NSWindow.Level.popUpMenu.rawValue,
-               NSApp.modalWindow == nil {
-                self.popover.performClose(nil)
+            guard let self else { return event }
+            guard self.popover.isShown || self.jiraTooltip.panelWindow?.isVisible == true else {
+                return event
             }
+            // Alerts (transition errors, etc.) — leave UI alone until dismissed.
+            if NSApp.modalWindow != nil { return event }
+
+            let popoverWindow = self.popover.contentViewController?.view.window
+            let statusWindow = self.statusItem.button?.window
+            let tooltipWindow = self.jiraTooltip.panelWindow
+            if let clicked = event.window {
+                if clicked === popoverWindow
+                    || clicked === statusWindow
+                    || clicked === tooltipWindow {
+                    return event
+                }
+                // Status-change form is a floating panel — keep it usable.
+                if clicked.level == .floating, clicked.title.contains("→") {
+                    return event
+                }
+            }
+            self.closePopoverAndTooltip()
             return event
+        }
+    }
+
+    /// Close the menu + Jira hover card. Safe to call when neither is shown.
+    private func closePopoverAndTooltip() {
+        let tooltipVisible = jiraTooltip.panelWindow?.isVisible == true
+        guard popover.isShown || tooltipVisible else { return }
+        jiraTooltip.hide()
+        popover.behavior = .transient
+        if popover.isShown {
+            popover.performClose(nil)
         }
     }
 
@@ -178,12 +245,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func togglePopover() {
         guard let button = statusItem.button else { return }
         if popover.isShown {
-            popover.performClose(nil)
+            closePopoverAndTooltip()
         } else {
             // Day browser is ephemeral — always reopen on today.
             Task {
                 await store.resetViewedDayToToday()
                 await store.refresh()
+                await jiraStore.refresh()
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
@@ -202,8 +270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc private func openPreferences() {
-        popover.performClose(nil)
-        preferences.show(store: store)
+        closePopoverAndTooltip()
+        preferences.show(store: store, jiraStore: jiraStore)
     }
 
     private func applyMenuBarIcon() {
@@ -299,7 +367,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc private func refreshNow() {
-        Task { await store.refresh() }
+        Task {
+            await store.refresh()
+            await jiraStore.refresh()
+        }
     }
 
     @objc private func quitApp() {
@@ -364,10 +435,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidShow(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
+        hardenPopoverBackground()
         Task { await store.resetViewedDayToToday() }
     }
 
+    /// Match the Jira tooltip opacity — default NSPopover vibrancy is too see-through.
+    private func hardenPopoverBackground() {
+        guard let root = popover.contentViewController?.view else { return }
+        var stack: [NSView] = [root]
+        if let window = root.window, let content = window.contentView {
+            stack.append(content)
+            stack.append(contentsOf: content.subviews)
+        }
+        while let view = stack.popLast() {
+            if let effect = view as? NSVisualEffectView {
+                effect.material = .menu
+                effect.blendingMode = .withinWindow
+                effect.state = .active
+                effect.isEmphasized = true
+            }
+            stack.append(contentsOf: view.subviews)
+        }
+    }
+
     func popoverDidClose(_ notification: Notification) {
+        jiraTooltip.hide()
         Task { await store.resetViewedDayToToday() }
     }
 }

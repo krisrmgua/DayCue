@@ -3,6 +3,7 @@ import ServiceManagement
 
 struct PreferencesView: View {
     @ObservedObject var store: CalendarStore
+    @ObservedObject var jiraStore: JiraStore
 
     @State private var cueMinutes: Int = Prefs.cueMinutesBefore
     @State private var launchAtLogin: Bool = Prefs.launchAtLogin
@@ -20,6 +21,15 @@ struct PreferencesView: View {
     @State private var menuBarIconFlashCue: Bool = Prefs.menuBarIconFlashCue
     @State private var menuBarIconFlashInMeeting: Bool = Prefs.menuBarIconFlashInMeeting
     @State private var showTimelineZoomIcon: Bool = Prefs.showTimelineZoomIcon
+    @State private var jiraEnabled: Bool = Prefs.jiraEnabled
+    @State private var jiraAccountEmail: String = Prefs.jiraAccountEmail
+    @State private var jiraSiteURL: String = Prefs.jiraSiteURL
+    @State private var jiraAssignedToMeOnly: Bool = Prefs.jiraAssignedToMeOnly
+    @State private var jiraMaxIssues: Int = Prefs.jiraMaxIssues
+    @State private var jiraTestResult: String?
+    @State private var jiraTesting = false
+    @State private var jiraTokenDraft = ""
+    @State private var jiraTokenSaveMessage: String?
     @State private var enabledByCalendar: [String: Bool] = [:]
     @State private var alertsByCalendar: [String: Bool] = [:]
     /// Bumps when a color override changes so ColorPicker / Reset refresh.
@@ -242,6 +252,126 @@ struct PreferencesView: View {
             }
 
             Section {
+                Toggle("Show Jira sprint tickets in menu", isOn: $jiraEnabled)
+                    .onChange(of: jiraEnabled) { Prefs.jiraEnabled = $0 }
+            } header: {
+                Text("Jira")
+            } footer: {
+                Text("Uses an Atlassian API token (not OAuth). Create one at id.atlassian.com → Security → API tokens.")
+            }
+
+            if jiraEnabled {
+                Section {
+                    TextField("Email", text: $jiraAccountEmail)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: jiraAccountEmail) { Prefs.jiraAccountEmail = $0 }
+
+                    TextField("Site URL", text: $jiraSiteURL)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: jiraSiteURL) { Prefs.jiraSiteURL = $0 }
+                } header: {
+                    Text("Account")
+                } footer: {
+                    Text("Example site: https://your-site.atlassian.net")
+                }
+
+                Section {
+                    Toggle("Only issues assigned to me", isOn: $jiraAssignedToMeOnly)
+                        .onChange(of: jiraAssignedToMeOnly) { Prefs.jiraAssignedToMeOnly = $0 }
+
+                    Stepper(value: $jiraMaxIssues, in: 3...30) {
+                        Text("Max issues: \(jiraMaxIssues)")
+                    }
+                    .onChange(of: jiraMaxIssues) { Prefs.jiraMaxIssues = $0 }
+                } header: {
+                    Text("Sprint list")
+                }
+
+                Section {
+                    let email = jiraAccountEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let hasToken = JiraKeychain.hasToken(account: email)
+
+                    SecureField(hasToken ? "New token" : "API token", text: $jiraTokenDraft)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button(hasToken ? "Update token" : "Save token") {
+                        let err = JiraKeychain.saveToken(jiraTokenDraft, account: jiraAccountEmail)
+                        if let err {
+                            jiraTokenSaveMessage = err
+                        } else {
+                            jiraTokenDraft = ""
+                            jiraTokenSaveMessage = hasToken ? "Token updated." : "Token saved."
+                            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+                        }
+                    }
+                    .disabled(
+                        jiraTokenDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || email.isEmpty
+                    )
+
+                    if hasToken {
+                        Button("Clear saved token", role: .destructive) {
+                            JiraKeychain.clearSavedToken()
+                            jiraTokenDraft = ""
+                            jiraTokenSaveMessage = "Token cleared."
+                            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+                        }
+                    }
+
+                    if let jiraTokenSaveMessage {
+                        Text(jiraTokenSaveMessage)
+                            .foregroundStyle(tokenMessageColor(jiraTokenSaveMessage))
+                    } else {
+                        Text(hasToken
+                             ? "Token on disk for \(email)."
+                             : "No token saved yet.")
+                            .foregroundStyle(hasToken ? Theme.todayGreen : Theme.muted)
+                    }
+                } header: {
+                    Text("API token")
+                } footer: {
+                    Text("Stored under Application Support/DayCue (not Keychain), so rebuilds do not re-prompt.")
+                }
+
+                Section {
+                    Button(jiraTesting ? "Testing…" : "Test connection") {
+                        jiraTesting = true
+                        jiraTestResult = nil
+                        Task {
+                            let result = await jiraStore.testConnection()
+                            await MainActor.run {
+                                jiraTestResult = result
+                                jiraTesting = false
+                            }
+                            await jiraStore.refresh()
+                        }
+                    }
+                    .disabled(
+                        jiraTesting
+                            || jiraAccountEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+
+                    if let jiraTestResult {
+                        Text(jiraTestResult)
+                            .foregroundStyle(jiraTestResult.hasPrefix("OK") ? Theme.todayGreen : Theme.brandCoral)
+                    }
+                    if let status = jiraStore.connectionStatus {
+                        Text(status)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    if let err = jiraStore.lastError {
+                        Text(err)
+                            .foregroundStyle(Theme.brandCoral)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } header: {
+                    Text("Connection")
+                } footer: {
+                    Text("Tickets refresh when the menu opens, on Refresh, and about every 3 minutes.")
+                }
+            }
+
+            Section {
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { enabled in
                         Prefs.launchAtLogin = enabled
@@ -252,7 +382,8 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 720)
+        .frame(minWidth: 480, idealWidth: 500, minHeight: 640)
+        .frame(maxWidth: 560, maxHeight: 900)
         .onAppear {
             cueMinutes = Prefs.cueMinutesBefore
             launchAtLogin = Prefs.launchAtLogin
@@ -270,6 +401,15 @@ struct PreferencesView: View {
             menuBarIconFlashCue = Prefs.menuBarIconFlashCue
             menuBarIconFlashInMeeting = Prefs.menuBarIconFlashInMeeting
             showTimelineZoomIcon = Prefs.showTimelineZoomIcon
+            jiraEnabled = Prefs.jiraEnabled
+            jiraAccountEmail = Prefs.jiraAccountEmail
+            if Prefs.jiraSiteURL.isEmpty,
+               let legacy = JiraKeychain.legacySiteURL(account: Prefs.jiraAccountEmail) {
+                Prefs.jiraSiteURL = legacy
+            }
+            jiraSiteURL = Prefs.jiraSiteURL
+            jiraAssignedToMeOnly = Prefs.jiraAssignedToMeOnly
+            jiraMaxIssues = Prefs.jiraMaxIssues
             syncCalendarToggles()
         }
         .onChange(of: store.calendars) { _ in
@@ -373,6 +513,17 @@ struct PreferencesView: View {
         return "\(h) \(suffix)"
     }
 
+    private func tokenMessageColor(_ message: String) -> Color {
+        let lower = message.lowercased()
+        if message.hasSuffix(".")
+            && !lower.contains("fail")
+            && !lower.contains("empty")
+            && !lower.contains("set ") {
+            return Theme.todayGreen
+        }
+        return Theme.brandCoral
+    }
+
     private func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -389,18 +540,18 @@ struct PreferencesView: View {
 final class PreferencesWindowController {
     private var window: NSWindow?
 
-    func show(store: CalendarStore) {
+    func show(store: CalendarStore, jiraStore: JiraStore) {
         if let window, window.isVisible {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
 
-        let hosting = NSHostingController(rootView: PreferencesView(store: store))
+        let hosting = NSHostingController(rootView: PreferencesView(store: store, jiraStore: jiraStore))
         let win = NSWindow(contentViewController: hosting)
         win.title = "DayCue Preferences"
         win.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        win.setContentSize(NSSize(width: 480, height: 720))
+        win.setContentSize(NSSize(width: 480, height: 780))
         win.minSize = NSSize(width: 440, height: 520)
         win.center()
         win.isReleasedWhenClosed = false
