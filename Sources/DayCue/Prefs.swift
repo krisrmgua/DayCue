@@ -28,6 +28,11 @@ enum Prefs {
         static let alertMinutes = "alertMinutesBefore"
         static let alertSound = "alertSound"
         static let alertRepeatCount = "alertRepeatCount"
+        static let jiraEnabled = "jiraEnabled"
+        static let jiraAccountEmail = "jiraAccountEmail"
+        static let jiraSiteURL = "jiraSiteURL"
+        static let jiraAssignedToMeOnly = "jiraAssignedToMeOnly"
+        static let jiraMaxIssues = "jiraMaxIssues"
     }
 
     static func notifyAppearanceChanged() {
@@ -309,5 +314,57 @@ enum Prefs {
             return v ?? 3
         }
         set { defaults.set(max(1, min(10, newValue)), forKey: Key.alertRepeatCount) }
+    }
+
+    /// Show active-sprint tickets under the meeting list.
+    static var jiraEnabled: Bool {
+        get { defaults.bool(forKey: Key.jiraEnabled) }
+        set {
+            defaults.set(newValue, forKey: Key.jiraEnabled)
+            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+        }
+    }
+
+    /// Atlassian account email — must match the Keychain item account.
+    static var jiraAccountEmail: String {
+        get { defaults.string(forKey: Key.jiraAccountEmail) ?? "" }
+        set {
+            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Key.jiraAccountEmail)
+            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+        }
+    }
+
+    /// Jira Cloud site base URL (not secret — stored in prefs, not Keychain).
+    static var jiraSiteURL: String {
+        get { defaults.string(forKey: Key.jiraSiteURL) ?? "" }
+        set {
+            var v = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            while v.hasSuffix("/") { v.removeLast() }
+            defaults.set(v, forKey: Key.jiraSiteURL)
+            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+        }
+    }
+
+    /// Limit JQL to `assignee = currentUser()`.
+    static var jiraAssignedToMeOnly: Bool {
+        get {
+            if defaults.object(forKey: Key.jiraAssignedToMeOnly) == nil { return true }
+            return defaults.bool(forKey: Key.jiraAssignedToMeOnly)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.jiraAssignedToMeOnly)
+            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+        }
+    }
+
+    static var jiraMaxIssues: Int {
+        get {
+            let v = defaults.object(forKey: Key.jiraMaxIssues) as? Int
+            return v ?? 12
+        }
+        set {
+            defaults.set(max(3, min(30, newValue)), forKey: Key.jiraMaxIssues)
+            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+        }
     }
 }

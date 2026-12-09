@@ -28,6 +28,31 @@ enum Theme {
     /// Floating strip border pulse while a meeting is in progress.
     static let floatingInMeetingGold = Color(red: 0.83, green: 0.65, blue: 0.15)
 
+    /// Ticket key in the menu — lighter than accent so status pills stand out.
+    static let jiraTicketKey = Color(red: 0.45, green: 0.72, blue: 1.00)
+
+    /// Jira status tint — category first, then common status-name fallbacks.
+    /// In Progress uses amber so it does not collide with the ticket-key blue.
+    static func jiraStatusColor(status: String, category: String) -> Color {
+        switch category.lowercased() {
+        case "done": return neonTeal
+        case "indeterminate": return neonOrange
+        case "new": return muted
+        default: break
+        }
+        let s = status.lowercased()
+        if s.contains("block") || s.contains("imped") { return Color(red: 1.00, green: 0.23, blue: 0.19) }
+        if s.contains("review") || s.contains("qa") || s.contains("test") { return neonPurple }
+        if s.contains("progress") || s.contains("doing") || s.contains("dev") { return neonOrange }
+        if s.contains("done") || s.contains("closed") || s.contains("resolved") || s.contains("complete") {
+            return neonTeal
+        }
+        if s.contains("to do") || s.contains("todo") || s.contains("backlog") || s.contains("open") {
+            return muted
+        }
+        return neonYellow
+    }
+
     static var nsNeonBlue: NSColor { NSColor(calibratedRed: 0.00, green: 0.48, blue: 1.00, alpha: 1) }
     static var nsNeonTeal: NSColor { NSColor(calibratedRed: 0.00, green: 0.90, blue: 0.74, alpha: 1) }
     /// Cue flash — before meeting start.

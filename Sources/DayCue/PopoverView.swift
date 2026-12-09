@@ -3,6 +3,10 @@ import EventKit
 
 struct PopoverView: View {
     @ObservedObject var store: CalendarStore
+    @ObservedObject var jiraStore: JiraStore
+    var jiraHoverBridge: JiraHoverBridge
+    var onHoldPopover: (() -> Void)? = nil
+    var onReleasePopover: (() -> Void)? = nil
     var onPreferences: () -> Void
     var onQuit: () -> Void
     var onResize: (NSSize) -> Void
@@ -10,13 +14,16 @@ struct PopoverView: View {
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
     @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
     @State private var hoveredMeetingID: String?
+    @State private var hoveredIssueKey: String?
     @State private var appearanceEpoch = 0
 
     @AppStorage(Prefs.Key.showTimeline) private var showTimeline = true
     @AppStorage(Prefs.Key.workdayStart) private var workdayStartHour = 9
     @AppStorage(Prefs.Key.workdayEnd) private var workdayEndHour = 17
+    @AppStorage(Prefs.Key.jiraEnabled) private var jiraEnabled = false
 
     private let maxListHeight: CGFloat = 420
+    private let maxJiraListHeight: CGFloat = 220
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -34,11 +41,21 @@ struct PopoverView: View {
                 .id("\(appearanceEpoch)-\(store.viewedDay.timeIntervalSince1970)")
             }
             content
+            if jiraEnabled {
+                jiraSection
+            }
             Divider()
             footer
         }
         .frame(width: Theme.popoverWidth)
         .fixedSize(horizontal: true, vertical: true)
+        .background {
+            ZStack {
+                Rectangle().fill(.regularMaterial)
+                Rectangle().fill(Color(nsColor: .windowBackgroundColor).opacity(0.88))
+            }
+            .ignoresSafeArea()
+        }
         .background(
             GeometryReader { geo in
                 Color.clear.preference(key: PopoverSizeKey.self, value: geo.size)
@@ -200,6 +217,108 @@ struct PopoverView: View {
         CGFloat(store.viewedMeetings.count) * 22 + 8
     }
 
+    private var jiraSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            HStack(spacing: 6) {
+                Image(systemName: "ticket")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                Text("Active sprint")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                if let name = jiraStore.activeSprintName, !name.isEmpty {
+                    Text(name)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 4)
+                if jiraStore.isLoading {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+
+            if let err = jiraStore.lastError, jiraStore.issues.isEmpty {
+                Text(err)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.brandCoral)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if jiraStore.issues.isEmpty {
+                Text(jiraStore.isLoading ? "Loading tickets…" : "No sprint issues.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+            } else {
+                let list = VStack(alignment: .leading, spacing: 0) {
+                    ForEach(jiraStore.issues) { issue in
+                        JiraIssueRow(
+                            issue: issue,
+                            isHighlighted: hoveredIssueKey == issue.key,
+                            onOpen: {
+                                NSWorkspace.shared.open(issue.browseURL)
+                            },
+                            onChangeStatus: {
+                                jiraHoverBridge.clear()
+                                JiraTransitionUI.presentMenu(
+                                    for: issue,
+                                    store: jiraStore,
+                                    holdPopover: onHoldPopover,
+                                    releasePopover: onReleasePopover
+                                )
+                            }
+                        )
+                        .background(
+                            ScreenFrameReader(enabled: hoveredIssueKey == issue.key) { rect in
+                                jiraHoverBridge.setRowFrame(rect)
+                            }
+                            .id("jira-frame-\(issue.key)")
+                        )
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredIssueKey = issue.key
+                                jiraHoverBridge.setIssue(issue)
+                                if issue.activityLine.contains("comment") {
+                                    Task {
+                                        await jiraStore.refreshComments(for: issue.key)
+                                        if let updated = jiraStore.issues.first(where: { $0.key == issue.key }),
+                                           hoveredIssueKey == issue.key
+                                            || jiraHoverBridge.issue?.key == issue.key {
+                                            jiraHoverBridge.setIssue(updated)
+                                        }
+                                    }
+                                }
+                            } else if hoveredIssueKey == issue.key {
+                                hoveredIssueKey = nil
+                                // Delay clear so the cursor can reach the tooltip to expand fields.
+                                jiraHoverBridge.scheduleClear?(issue.key)
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 4)
+
+                let estimated = CGFloat(jiraStore.issues.count) * 36 + 4
+                if estimated > maxJiraListHeight {
+                    ScrollView {
+                        list
+                    }
+                    .frame(height: maxJiraListHeight)
+                } else {
+                    list
+                }
+            }
+        }
+    }
+
     private var footer: some View {
         HStack(spacing: 12) {
             Button {
@@ -211,7 +330,10 @@ struct PopoverView: View {
             .font(.system(size: 11))
 
             Button("Refresh") {
-                Task { await store.refresh() }
+                Task {
+                    await store.refresh()
+                    await jiraStore.refresh()
+                }
             }
             .buttonStyle(.borderless)
             .font(.system(size: 11))
@@ -336,5 +458,65 @@ private struct ZoomGlyph: View {
                 .foregroundStyle(.white)
         }
         .frame(width: 14, height: 14)
+    }
+}
+
+private struct JiraIssueRow: View {
+    let issue: JiraIssue
+    var isHighlighted: Bool = false
+    let onOpen: () -> Void
+    let onChangeStatus: () -> Void
+
+    private var statusColor: Color {
+        Theme.jiraStatusColor(status: issue.status, category: issue.statusCategory)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(issue.key)
+                    .font(.system(size: 11, weight: .semibold).monospaced())
+                    .foregroundStyle(Theme.jiraTicketKey)
+                    .layoutPriority(2)
+
+                Text(issue.status)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(statusColor)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(statusColor.opacity(0.16))
+                    )
+                    .lineLimit(1)
+                    .layoutPriority(1)
+
+                Text(issue.summary)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(0)
+
+                Spacer(minLength: 0)
+            }
+            Text(issue.activityLine)
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.muted)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isHighlighted ? Theme.accent.opacity(0.14) : Color.clear)
+        )
+        .onTapGesture(perform: onOpen)
+        .contextMenu {
+            Button("Open in Jira", action: onOpen)
+            Divider()
+            Button("Change status…", action: onChangeStatus)
+        }
     }
 }
