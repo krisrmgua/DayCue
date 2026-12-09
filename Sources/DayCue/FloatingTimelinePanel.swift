@@ -1,0 +1,255 @@
+import AppKit
+import SwiftUI
+
+/// Always-on-top floating day strip for today’s meetings.
+final class FloatingTimelinePanelController: NSObject, NSWindowDelegate {
+    private var panel: NSPanel?
+    private var hosting: NSHostingView<FloatingTimelineCard>?
+    private var tooltipPanel: NSPanel?
+    private var tooltipHosting: NSHostingView<MeetingPillTooltip>?
+    private var hoverBridge: FloatingTimelineHoverBridge?
+    private var lastSignature = ""
+
+    func sync(meetings: [Meeting]) {
+        guard Prefs.floatingTimelineEnabled else {
+            hide()
+            return
+        }
+
+        let signature = meetings.map(\.id).joined(separator: "|")
+            + "|\(Prefs.workdayStartHour)-\(Prefs.workdayEndHour)"
+            + "|\(Prefs.showTimelineZoomIcon)"
+            + "|compact-\(Int(Theme.floatingTimelineWidth))-noheader-tooltip-panel"
+
+        if panel == nil {
+            createPanel(meetings: meetings)
+            lastSignature = signature
+            return
+        }
+
+        if signature != lastSignature {
+            // Recreate so width / compact metrics apply cleanly.
+            hide()
+            createPanel(meetings: meetings)
+            lastSignature = signature
+            return
+        }
+
+        panel?.orderFrontRegardless()
+    }
+
+    func hide() {
+        hideTooltip()
+        hoverBridge?.onChange = nil
+        hoverBridge = nil
+        panel?.orderOut(nil)
+        panel?.delegate = nil
+        panel = nil
+        hosting = nil
+        lastSignature = ""
+    }
+
+    /// Re-center under the menu bar (used after “Reset floating strip position”).
+    func repositionToDefault() {
+        Prefs.floatingTimelineOrigin = nil
+        guard Prefs.floatingTimelineEnabled else { return }
+        if panel == nil {
+            return
+        }
+        positionPanel()
+        repositionTooltipIfNeeded()
+    }
+
+    private func createPanel(meetings: [Meeting]) {
+        let bridge = FloatingTimelineHoverBridge()
+        bridge.onChange = { [weak self] meeting in
+            self?.syncTooltip(meeting)
+        }
+        hoverBridge = bridge
+
+        let card = FloatingTimelineCard(meetings: meetings, hoverBridge: bridge)
+        let host = NSHostingView(rootView: card)
+
+        let width = Theme.floatingTimelineWidth
+        let p = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 100),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.level = .floating
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.hidesOnDeactivate = false
+        p.isMovableByWindowBackground = true
+        p.becomesKeyOnlyIfNeeded = true
+        p.contentView = host
+        p.delegate = self
+
+        hosting = host
+        panel = p
+        resizeToFit()
+        positionPanel()
+        p.orderFrontRegardless()
+    }
+
+    private func resizeToFit() {
+        guard let panel, let hosting else { return }
+        hosting.layoutSubtreeIfNeeded()
+        var size = hosting.fittingSize
+        if size.width < 10 || size.height < 10 {
+            size = NSSize(width: Theme.floatingTimelineWidth, height: 100)
+        }
+        size.width = Theme.floatingTimelineWidth
+        panel.setContentSize(size)
+    }
+
+    private func positionPanel() {
+        guard let panel else { return }
+        if let saved = Prefs.floatingTimelineOrigin, isOnScreen(saved, size: panel.frame.size) {
+            panel.setFrameOrigin(saved)
+            return
+        }
+        guard let screen = NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        let size = panel.frame.size
+        let x = visible.midX - size.width / 2
+        let y = visible.maxY - size.height - 48
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        Prefs.floatingTimelineOrigin = panel.frame.origin
+    }
+
+    private func isOnScreen(_ origin: CGPoint, size: NSSize) -> Bool {
+        let rect = NSRect(origin: origin, size: size)
+        return NSScreen.screens.contains { $0.visibleFrame.intersects(rect) }
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard let panel else { return }
+        Prefs.floatingTimelineOrigin = panel.frame.origin
+        repositionTooltipIfNeeded()
+    }
+
+    // MARK: - Tooltip panel (separate window so the strip stays flush to the top)
+
+    private func syncTooltip(_ meeting: Meeting?) {
+        guard let meeting else {
+            hideTooltip()
+            return
+        }
+        showTooltip(meeting)
+    }
+
+    private func showTooltip(_ meeting: Meeting) {
+        let tip = MeetingPillTooltip(meeting: meeting)
+        if let tooltipHosting {
+            tooltipHosting.rootView = tip
+        } else {
+            let host = NSHostingView(rootView: tip)
+            tooltipHosting = host
+
+            let p = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 220, height: 80),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            p.level = .floating
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.hidesOnDeactivate = false
+            p.ignoresMouseEvents = true
+            p.becomesKeyOnlyIfNeeded = true
+            p.contentView = host
+            tooltipPanel = p
+        }
+
+        guard let tooltipPanel, let tooltipHosting, let panel else { return }
+        tooltipHosting.layoutSubtreeIfNeeded()
+        var size = tooltipHosting.fittingSize
+        if size.width < 10 || size.height < 10 {
+            size = NSSize(width: 220, height: 80)
+        }
+        tooltipPanel.setContentSize(size)
+        positionTooltip(tooltipPanel, size: size, relativeTo: panel)
+        tooltipPanel.orderFrontRegardless()
+    }
+
+    private func positionTooltip(_ tip: NSPanel, size: NSSize, relativeTo strip: NSPanel) {
+        let stripFrame = strip.frame
+        let gap: CGFloat = 6
+        var x = stripFrame.midX - size.width / 2
+        var y = stripFrame.maxY + gap
+
+        if let screen = strip.screen ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            // Prefer above; if that clips the menu bar / top, flip below the strip.
+            if y + size.height > visible.maxY {
+                y = stripFrame.minY - size.height - gap
+            }
+            x = min(max(x, visible.minX + 4), visible.maxX - size.width - 4)
+            y = min(max(y, visible.minY + 4), visible.maxY - size.height - 4)
+        }
+
+        tip.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    private func repositionTooltipIfNeeded() {
+        guard let tooltipPanel, let tooltipHosting, let panel, tooltipPanel.isVisible else { return }
+        positionTooltip(tooltipPanel, size: tooltipHosting.fittingSize, relativeTo: panel)
+    }
+
+    private func hideTooltip() {
+        tooltipPanel?.orderOut(nil)
+        tooltipPanel = nil
+        tooltipHosting = nil
+    }
+}
+
+/// Bridges SwiftUI pill hover → AppKit tooltip panel.
+final class FloatingTimelineHoverBridge {
+    var onChange: ((Meeting?) -> Void)?
+    var meeting: Meeting? {
+        didSet {
+            guard meeting != oldValue else { return }
+            onChange?(meeting)
+        }
+    }
+}
+
+private struct FloatingTimelineCard: View {
+    let meetings: [Meeting]
+    let hoverBridge: FloatingTimelineHoverBridge
+
+    @State private var hoveredMeetingID: String?
+    @AppStorage(Prefs.Key.workdayStart) private var workdayStartHour = 9
+    @AppStorage(Prefs.Key.workdayEnd) private var workdayEndHour = 17
+
+    var body: some View {
+        DayTimeline(
+            meetings: meetings,
+            day: Date(),
+            hoveredMeetingID: $hoveredMeetingID,
+            startHour: workdayStartHour,
+            endHour: workdayEndHour,
+            compact: true,
+            showsRichTooltips: true
+        )
+        .frame(width: Theme.floatingTimelineWidth)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.92))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+        )
+        .onChange(of: hoveredMeetingID) { id in
+            hoverBridge.meeting = id.flatMap { mid in meetings.first(where: { $0.id == mid }) }
+        }
+    }
+}

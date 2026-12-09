@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let store = CalendarStore()
     private let popover = NSPopover()
     private let countdown = CountdownPanelController()
+    private let floatingTimeline = FloatingTimelinePanelController()
     private let preferences = PreferencesWindowController()
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
@@ -52,6 +53,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.syncMenuBarFlash()
         }
 
+        NotificationCenter.default.addObserver(
+            forName: .dayCueFloatingTimelineChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            if (note.object as? String) == "reposition" {
+                self?.floatingTimeline.repositionToDefault()
+            }
+            self?.syncFloatingTimeline()
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: .dayCueCalendarsChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.syncFloatingTimeline()
+        }
+
         setupPopover()
         store.start()
 
@@ -62,6 +82,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.tickCue()
         }
+
+        // `DayCue.app/Contents/MacOS/DayCue --open-preferences` (screenshots / debugging).
+        if CommandLine.arguments.contains("--open-preferences") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self else { return }
+                self.preferences.show(store: self.store)
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -69,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         cueTimer?.invalidate()
         flashTimer?.invalidate()
         countdown.hide()
+        floatingTimeline.hide()
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         if let localClickMonitor { NSEvent.removeMonitor(localClickMonitor) }
     }
@@ -262,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func tickCue() {
         playAlertIfNeeded()
+        syncFloatingTimeline()
         guard Prefs.cueEnabled else {
             countdown.hide()
             syncMenuBarFlash()
@@ -274,6 +304,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         )
         syncMenuBarFlash()
         updateStatusTooltip()
+    }
+
+    private func syncFloatingTimeline() {
+        // Always today’s meetings — independent of the popover day browser.
+        floatingTimeline.sync(meetings: store.meetings)
     }
 
     private func playAlertIfNeeded() {

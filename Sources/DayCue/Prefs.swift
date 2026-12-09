@@ -11,6 +11,9 @@ enum Prefs {
         static let panelY = "countdownPanelY"
         static let launchAtLogin = "launchAtLogin"
         static let showTimeline = "showTimeline"
+        static let floatingTimeline = "floatingTimelineEnabled"
+        static let floatingTimelineX = "floatingTimelineX"
+        static let floatingTimelineY = "floatingTimelineY"
         static let workdayStart = "workdayStartHour"
         static let workdayEnd = "workdayEndHour"
         static let menuBarIcon = "menuBarIcon"
@@ -80,6 +83,35 @@ enum Prefs {
         set {
             defaults.set(newValue, forKey: Key.showTimeline)
             notifyAppearanceChanged()
+        }
+    }
+
+    /// Always-on-top floating window showing today’s day strip.
+    static var floatingTimelineEnabled: Bool {
+        get { defaults.bool(forKey: Key.floatingTimeline) }
+        set {
+            defaults.set(newValue, forKey: Key.floatingTimeline)
+            NotificationCenter.default.post(name: .dayCueFloatingTimelineChanged, object: nil)
+        }
+    }
+
+    static var floatingTimelineOrigin: CGPoint? {
+        get {
+            guard defaults.object(forKey: Key.floatingTimelineX) != nil,
+                  defaults.object(forKey: Key.floatingTimelineY) != nil else { return nil }
+            return CGPoint(
+                x: defaults.double(forKey: Key.floatingTimelineX),
+                y: defaults.double(forKey: Key.floatingTimelineY)
+            )
+        }
+        set {
+            if let newValue {
+                defaults.set(newValue.x, forKey: Key.floatingTimelineX)
+                defaults.set(newValue.y, forKey: Key.floatingTimelineY)
+            } else {
+                defaults.removeObject(forKey: Key.floatingTimelineX)
+                defaults.removeObject(forKey: Key.floatingTimelineY)
+            }
         }
     }
 

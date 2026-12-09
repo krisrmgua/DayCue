@@ -12,6 +12,9 @@ enum Theme {
     static let accent = neonBlue
     static let zoomBlue = neonBlue
     static let timelineStroke = neonTeal
+    /// Now-needle core — high contrast on any calendar / Zoom pill color.
+    static let nowNeedle = Color.white
+    static let nowNeedleHalo = Color.black.opacity(0.82)
     static let brandCoral = neonOrange
     static let brandAmber = neonYellow
     static let brandTeal = neonTeal
@@ -20,6 +23,8 @@ enum Theme {
     static let muted = Color.secondary
     static let card = Color(nsColor: .controlBackgroundColor)
     static let popoverWidth: CGFloat = 380
+    /// Compact always-on-top day strip.
+    static let floatingTimelineWidth: CGFloat = 340
 
     static var nsNeonBlue: NSColor { NSColor(calibratedRed: 0.00, green: 0.48, blue: 1.00, alpha: 1) }
     static var nsNeonTeal: NSColor { NSColor(calibratedRed: 0.00, green: 0.90, blue: 0.74, alpha: 1) }
