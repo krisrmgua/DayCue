@@ -7,9 +7,6 @@ import Security
 enum JiraKeychain {
     static let tokenService = "app.daycue.jira-api-token"
 
-    /// Legacy site Keychain item (read once for migration into Prefs).
-    static let legacySiteService = "app.daycue.jira-site"
-
     static func apiToken(account email: String) -> String? {
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -24,10 +21,6 @@ enum JiraKeychain {
             return legacy
         }
         return nil
-    }
-
-    static func legacySiteURL(account email: String) -> String? {
-        keychainPassword(service: legacySiteService, account: email)
     }
 
     static func hasToken(account email: String) -> Bool {

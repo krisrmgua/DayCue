@@ -321,11 +321,7 @@ final class JiraStore: ObservableObject {
             throw JiraError.message("No API token saved. Open Preferences → Jira and paste your Atlassian token.")
         }
 
-        var siteRaw = Prefs.jiraSiteURL
-        if siteRaw.isEmpty, let legacy = JiraKeychain.legacySiteURL(account: email) {
-            Prefs.jiraSiteURL = legacy
-            siteRaw = Prefs.jiraSiteURL
-        }
+        let siteRaw = Prefs.jiraSiteURL
         guard !siteRaw.isEmpty else {
             throw JiraError.message("Set your Jira site URL in Preferences (e.g. https://your-site.atlassian.net).")
         }

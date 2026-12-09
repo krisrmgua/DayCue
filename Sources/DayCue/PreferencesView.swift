@@ -403,10 +403,6 @@ struct PreferencesView: View {
             showTimelineZoomIcon = Prefs.showTimelineZoomIcon
             jiraEnabled = Prefs.jiraEnabled
             jiraAccountEmail = Prefs.jiraAccountEmail
-            if Prefs.jiraSiteURL.isEmpty,
-               let legacy = JiraKeychain.legacySiteURL(account: Prefs.jiraAccountEmail) {
-                Prefs.jiraSiteURL = legacy
-            }
             jiraSiteURL = Prefs.jiraSiteURL
             jiraAssignedToMeOnly = Prefs.jiraAssignedToMeOnly
             jiraMaxIssues = Prefs.jiraMaxIssues
