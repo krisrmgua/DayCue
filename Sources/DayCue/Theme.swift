@@ -24,7 +24,8 @@ enum Theme {
     static let card = Color(nsColor: .controlBackgroundColor)
     static let popoverWidth: CGFloat = 380
     /// Compact always-on-top day strip.
-    static let floatingTimelineWidth: CGFloat = 340
+    /// Compact always-on-top strip (~2/3 of the original 340pt width).
+    static let floatingTimelineWidth: CGFloat = 227
 
     static var nsNeonBlue: NSColor { NSColor(calibratedRed: 0.00, green: 0.48, blue: 1.00, alpha: 1) }
     static var nsNeonTeal: NSColor { NSColor(calibratedRed: 0.00, green: 0.90, blue: 0.74, alpha: 1) }

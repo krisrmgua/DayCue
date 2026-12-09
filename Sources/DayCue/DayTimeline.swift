@@ -57,58 +57,25 @@ struct DayTimeline: View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 4) {
                 hourLabels
-                GeometryReader { geo in
-                    let w = geo.size.width
-                    let h = geo.size.height
-                    ZStack(alignment: .topLeading) {
-                        ForEach(0...(endHour - startHour), id: \.self) { hourOffset in
-                            let x = CGFloat(hourOffset) / CGFloat(max(1, endHour - startHour)) * w
-                            Path { path in
-                                path.move(to: CGPoint(x: x, y: 0))
-                                path.addLine(to: CGPoint(x: x, y: h))
-                            }
-                            .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-                        }
-
-                        ForEach(laidOut) { item in
-                            meetingPill(item: item, width: w)
-                        }
-                    }
-                }
+                TimelineTrack(
+                    laidOut: laidOut,
+                    day: day,
+                    startHour: startHour,
+                    endHour: endHour,
+                    pillHeight: pillHeight,
+                    laneGap: laneGap,
+                    trackInset: trackInset,
+                    totalMinutes: totalMinutes,
+                    showTimelineZoomIcon: showTimelineZoomIcon,
+                    showsRichTooltips: showsRichTooltips,
+                    hoveredMeetingID: $hoveredMeetingID
+                )
                 .frame(height: trackHeight)
             }
 
-            GeometryReader { geo in
-                if let nowX = nowX(now: now, width: geo.size.width) {
-                    let h = geo.size.height
-                    // Dark halo + white core — full strip height (labels through track).
-                    Path { path in
-                        path.move(to: CGPoint(x: nowX, y: 0))
-                        path.addLine(to: CGPoint(x: nowX, y: h))
-                    }
-                    .stroke(Theme.nowNeedleHalo, lineWidth: 3.5)
-                    .allowsHitTesting(false)
-
-                    Path { path in
-                        path.move(to: CGPoint(x: nowX, y: 0))
-                        path.addLine(to: CGPoint(x: nowX, y: h))
-                    }
-                    .stroke(Theme.nowNeedle, lineWidth: 1.5)
-                    .allowsHitTesting(false)
-
-                    ZStack {
-                        Circle()
-                            .fill(Theme.nowNeedleHalo)
-                            .frame(width: compact ? 7 : 9, height: compact ? 7 : 9)
-                        Circle()
-                            .fill(Theme.nowNeedle)
-                            .frame(width: compact ? 3.5 : 5, height: compact ? 3.5 : 5)
-                    }
-                    .offset(x: nowX - (compact ? 3.5 : 4.5), y: compact ? -2 : -3)
-                    .allowsHitTesting(false)
-                }
-            }
-            .allowsHitTesting(false)
+            // Needle above labels+track; never participates in hit testing.
+            nowNeedleOverlay(now: now)
+                .allowsHitTesting(false)
         }
         .padding(.horizontal, compact ? 4 : 10)
         .padding(.vertical, compact ? 3 : 8)
@@ -122,62 +89,34 @@ struct DayTimeline: View {
     }
 
     @ViewBuilder
-    private func meetingPill(item: LaidOutMeeting, width: CGFloat) -> some View {
-        let frame = pillFrame(for: item, width: width)
-        let highlighted = hoveredMeetingID == item.meeting.id
-        let calendarColor = item.meeting.calendarTint.color
-        let zoomStyled = showTimelineZoomIcon && item.meeting.isZoomMeeting
-        let fill = zoomStyled ? Theme.zoomBlue : calendarColor
-        let canOpen = item.meeting.openURL != nil
+    private func nowNeedleOverlay(now: Date) -> some View {
+        GeometryReader { geo in
+            if let nowX = nowX(now: now, width: geo.size.width) {
+                let h = geo.size.height
+                // Dark halo + white core — full strip height (labels through track).
+                Path { path in
+                    path.move(to: CGPoint(x: nowX, y: 0))
+                    path.addLine(to: CGPoint(x: nowX, y: h))
+                }
+                .stroke(Theme.nowNeedleHalo, lineWidth: 3.5)
 
-        Color.clear
-            .frame(width: max(6, frame.width), height: frame.height + 4)
-            .overlay(alignment: .center) {
-                let pillW = max(3, frame.width)
-                let showZoomBadge = zoomStyled && pillW >= 12
+                Path { path in
+                    path.move(to: CGPoint(x: nowX, y: 0))
+                    path.addLine(to: CGPoint(x: nowX, y: h))
+                }
+                .stroke(Theme.nowNeedle, lineWidth: 1.5)
+
                 ZStack {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(highlighted ? fill.opacity(0.95) : fill.opacity(0.78))
-                    if showZoomBadge {
-                        TimelineZoomBadge()
-                    }
+                    Circle()
+                        .fill(Theme.nowNeedleHalo)
+                        .frame(width: compact ? 7 : 9, height: compact ? 7 : 9)
+                    Circle()
+                        .fill(Theme.nowNeedle)
+                        .frame(width: compact ? 3.5 : 5, height: compact ? 3.5 : 5)
                 }
-                .frame(width: pillW, height: pillHeight)
-                .scaleEffect(highlighted ? 1.04 : 1.0, anchor: .center)
+                .position(x: nowX, y: compact ? 2 : 3)
             }
-            .contentShape(Rectangle())
-            .offset(x: frame.minX, y: max(0, frame.minY - 2))
-            .onHover { hovering in
-                if hovering {
-                    hoveredMeetingID = item.meeting.id
-                    if canOpen {
-                        NSCursor.pointingHand.set()
-                    }
-                } else if hoveredMeetingID == item.meeting.id {
-                    hoveredMeetingID = nil
-                    NSCursor.arrow.set()
-                }
-            }
-            .onTapGesture {
-                openMeeting(item.meeting)
-            }
-            .modifier(TimelinePillHelp(
-                enabled: !showsRichTooltips,
-                text: "\(item.meeting.title)\n\(item.meeting.timeRangeLabel)"
-            ))
-            .animation(.easeOut(duration: 0.12), value: highlighted)
-            .zIndex(highlighted ? 2 : 0)
-    }
-
-    private func openMeeting(_ meeting: Meeting) {
-        // Floating strip: click a Zoom (or other join) pill to launch the link.
-        guard showsRichTooltips, let url = meeting.openURL else { return }
-        let https: URL? = {
-            guard let join = meeting.joinURL else { return nil }
-            return JoinLinkFinder.httpsFallback(from: join)
-                ?? ((join.scheme?.lowercased() == "https" || join.scheme?.lowercased() == "http") ? join : nil)
-        }()
-        MeetingOpener.open(url, httpsFallback: https)
+        }
     }
 
     private var hourLabels: some View {
@@ -221,25 +160,6 @@ struct DayTimeline: View {
         let overlapEnd = min(meeting.end, dayEnd)
         guard overlapStart < overlapEnd else { return false }
         return overlapStart < workEnd && overlapEnd > workStart
-    }
-
-    private func pillFrame(for item: LaidOutMeeting, width: CGFloat) -> CGRect {
-        let startMin = clampedMinutes(item.meeting.start)
-        let endMin = max(startMin + 5, clampedMinutes(item.meeting.end))
-        let x = startMin / totalMinutes * width
-        let w = (endMin - startMin) / totalMinutes * width
-        let y = trackInset + CGFloat(item.lane) * (pillHeight + laneGap)
-        return CGRect(x: x, y: y, width: w, height: pillHeight)
-    }
-
-    /// Minutes from the strip’s workday start, relative to `day` (not raw clock hour).
-    private func clampedMinutes(_ date: Date) -> CGFloat {
-        let cal = Calendar.current
-        let dayStart = cal.startOfDay(for: day)
-        let mins = CGFloat(date.timeIntervalSince(dayStart) / 60)
-        let start = CGFloat(startHour * 60)
-        let end = CGFloat(endHour * 60)
-        return min(max(mins, start), end) - start
     }
 
     private func nowX(now: Date, width: CGFloat) -> CGFloat? {
@@ -287,6 +207,143 @@ private struct LaidOutMeeting: Identifiable {
     let lane: Int
 }
 
+/// Track with coordinate-based hover so gaps between pills clear the selection
+/// (per-pill `.position` was claiming the full GeometryReader and sticking on the last meeting).
+private struct TimelineTrack: View {
+    let laidOut: [LaidOutMeeting]
+    let day: Date
+    let startHour: Int
+    let endHour: Int
+    let pillHeight: CGFloat
+    let laneGap: CGFloat
+    let trackInset: CGFloat
+    let totalMinutes: CGFloat
+    let showTimelineZoomIcon: Bool
+    let showsRichTooltips: Bool
+    @Binding var hoveredMeetingID: String?
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack(alignment: .topLeading) {
+                ForEach(0...(endHour - startHour), id: \.self) { hourOffset in
+                    let x = CGFloat(hourOffset) / CGFloat(max(1, endHour - startHour)) * w
+                    Path { path in
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x, y: h))
+                    }
+                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                    .allowsHitTesting(false)
+                }
+
+                ForEach(laidOut) { item in
+                    pillVisual(item: item, trackWidth: w)
+                }
+            }
+            .frame(width: w, height: h, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                handleHover(phase, trackWidth: w)
+            }
+            .onTapGesture {
+                guard showsRichTooltips else { return }
+                guard let id = hoveredMeetingID,
+                      let meeting = laidOut.first(where: { $0.meeting.id == id })?.meeting else {
+                    return
+                }
+                openMeeting(meeting)
+            }
+        }
+    }
+
+    private func handleHover(_ phase: HoverPhase, trackWidth: CGFloat) {
+        switch phase {
+        case .active(let point):
+            let hit = hitMeeting(at: point, trackWidth: trackWidth)
+            hoveredMeetingID = hit?.id
+            if showsRichTooltips, hit?.openURL != nil {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        case .ended:
+            hoveredMeetingID = nil
+            NSCursor.arrow.set()
+        @unknown default:
+            break
+        }
+    }
+
+    @ViewBuilder
+    private func pillVisual(item: LaidOutMeeting, trackWidth: CGFloat) -> some View {
+        let frame = pillFrame(for: item, width: trackWidth)
+        let highlighted = hoveredMeetingID == item.meeting.id
+        let calendarColor = item.meeting.calendarTint.color
+        let zoomStyled = showTimelineZoomIcon && item.meeting.isZoomMeeting
+        let fill = zoomStyled ? Theme.zoomBlue : calendarColor
+        let pillW = max(3, frame.width)
+        let showZoomBadge = zoomStyled && pillW >= 12
+
+        ZStack {
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(highlighted ? fill.opacity(0.95) : fill.opacity(0.78))
+            if showZoomBadge {
+                TimelineZoomBadge()
+            }
+        }
+        .frame(width: pillW, height: pillHeight)
+        .scaleEffect(highlighted ? 1.04 : 1.0, anchor: .center)
+        .offset(x: frame.minX, y: max(0, frame.minY - 2))
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.12), value: highlighted)
+        .zIndex(highlighted ? 100 : Double(10 + item.lane))
+    }
+
+    private func hitMeeting(at point: CGPoint, trackWidth: CGFloat) -> Meeting? {
+        let hits = laidOut.filter { hitRect(for: $0, trackWidth: trackWidth).contains(point) }
+        return hits.max(by: { $0.lane < $1.lane })?.meeting
+    }
+
+    private func hitRect(for item: LaidOutMeeting, trackWidth: CGFloat) -> CGRect {
+        let frame = pillFrame(for: item, width: trackWidth)
+        return CGRect(
+            x: frame.minX,
+            y: max(0, frame.minY - 2),
+            width: max(6, frame.width),
+            height: frame.height + 4
+        )
+    }
+
+    private func pillFrame(for item: LaidOutMeeting, width: CGFloat) -> CGRect {
+        let startMin = clampedMinutes(item.meeting.start)
+        let endMin = max(startMin + 5, clampedMinutes(item.meeting.end))
+        let x = startMin / totalMinutes * width
+        let w = (endMin - startMin) / totalMinutes * width
+        let y = trackInset + CGFloat(item.lane) * (pillHeight + laneGap)
+        return CGRect(x: x, y: y, width: w, height: pillHeight)
+    }
+
+    private func clampedMinutes(_ date: Date) -> CGFloat {
+        let cal = Calendar.current
+        let dayStart = cal.startOfDay(for: day)
+        let mins = CGFloat(date.timeIntervalSince(dayStart) / 60)
+        let start = CGFloat(startHour * 60)
+        let end = CGFloat(endHour * 60)
+        return min(max(mins, start), end) - start
+    }
+
+    private func openMeeting(_ meeting: Meeting) {
+        guard let url = meeting.openURL else { return }
+        let https: URL? = {
+            guard let join = meeting.joinURL else { return nil }
+            return JoinLinkFinder.httpsFallback(from: join)
+                ?? ((join.scheme?.lowercased() == "https" || join.scheme?.lowercased() == "http") ? join : nil)
+        }()
+        MeetingOpener.open(url, httpsFallback: https)
+    }
+}
+
 /// Tiny white camera centered in Zoom pills (blue fill).
 private struct TimelineZoomBadge: View {
     var body: some View {
@@ -295,21 +352,6 @@ private struct TimelineZoomBadge: View {
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.35), radius: 0.4, y: 0.3)
             .accessibilityHidden(true)
-    }
-}
-
-/// Native `.help` only when the rich CSS-style card is off.
-private struct TimelinePillHelp: ViewModifier {
-    let enabled: Bool
-    let text: String
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if enabled {
-            content.help(text)
-        } else {
-            content
-        }
     }
 }
 
