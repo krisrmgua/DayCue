@@ -17,6 +17,7 @@ struct PreferencesView: View {
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
     @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
     @State private var menuBarIconFlashCue: Bool = Prefs.menuBarIconFlashCue
+    @State private var menuBarIconFlashInMeeting: Bool = Prefs.menuBarIconFlashInMeeting
     @State private var showTimelineZoomIcon: Bool = Prefs.showTimelineZoomIcon
     @State private var enabledByCalendar: [String: Bool] = [:]
     /// Bumps when a color override changes so ColorPicker / Reset refresh.
@@ -33,12 +34,17 @@ struct PreferencesView: View {
                             Prefs.menuBarIconWhite = newValue
                             if !newValue {
                                 menuBarIconFlashCue = false
+                                menuBarIconFlashInMeeting = false
                             }
                         }
 
                     if menuBarIconWhite {
                         Toggle("Flash icon with meeting cue", isOn: $menuBarIconFlashCue)
                             .onChange(of: menuBarIconFlashCue) { Prefs.menuBarIconFlashCue = $0 }
+                            .padding(.leading, 4)
+
+                        Toggle("Pulse icon during meetings", isOn: $menuBarIconFlashInMeeting)
+                            .onChange(of: menuBarIconFlashInMeeting) { Prefs.menuBarIconFlashInMeeting = $0 }
                             .padding(.leading, 4)
                     }
 
@@ -54,7 +60,7 @@ struct PreferencesView: View {
             } footer: {
                 Text(
                     menuBarIconWhite
-                        ? "White glyph set. Flash turns the menu bar icon orange while the floating cue is up, then red once the meeting has started — and stops when you dismiss the cue. Picker tiles stay in color so you can tell them apart."
+                        ? "White glyph set. Cue flash: orange while the floating cue is up before start, red once started (stops when you dismiss the cue). Meeting pulse: yellow ↔ green while a meeting is in progress and the cue is closed. Picker tiles stay in color so you can tell them apart."
                         : "White menu bar icon uses the white glyph set. The choices below stay in color so you can tell them apart."
                 )
             }
@@ -236,6 +242,7 @@ struct PreferencesView: View {
             menuBarIcon = Prefs.menuBarIcon
             menuBarIconWhite = Prefs.menuBarIconWhite
             menuBarIconFlashCue = Prefs.menuBarIconFlashCue
+            menuBarIconFlashInMeeting = Prefs.menuBarIconFlashInMeeting
             showTimelineZoomIcon = Prefs.showTimelineZoomIcon
             syncCalendarToggles()
         }

@@ -11,16 +11,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
     private var cueTimer: Timer?
-    /// Slow pulse of the white menu bar glyph while the floating cue is up.
+    /// Slow pulse of the white menu bar glyph (cue flash and/or in-meeting pulse).
     private var flashTimer: Timer?
-    /// Radians phase for a sine pulse (white ↔ orange/red).
+    /// Radians phase for a sine pulse.
     private var flashPhase: Double = 0
     /// Meeting already alerted this run, so the 1s tick does not replay the sound.
     private var alertedMeetingID: String?
 
-    /// Full white ↔ tint ↔ white cycle length.
+    /// Full pulse cycle length (cue white↔tint, or in-meeting yellow↔green).
     private let flashPulsePeriod: TimeInterval = 2.2
     private let flashTickInterval: TimeInterval = 1.0 / 20.0
+
+    private enum MenuBarIconEffect {
+        case none
+        /// White ↔ orange (cue up, not started) or white ↔ red (cue up, started; no in-meeting pulse).
+        case cueFlash(peak: NSColor)
+        /// Yellow ↔ green while a timed meeting is in progress.
+        case inMeetingPulse
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -160,31 +168,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func applyMenuBarIcon() {
         guard let button = statusItem.button else { return }
         var image = MenuBarIcon.image()
-        if shouldFlashMenuBarIcon {
-            // Ease 0…1…0 so the glyph gently breathes between white and tint.
-            let amount = (sin(flashPhase) + 1) * 0.5
-            let peak = countdown.meetingHasStarted ? Theme.nsFlashRed : Theme.nsFlashOrange
+        let amount = (sin(flashPhase) + 1) * 0.5
+        switch menuBarIconEffect {
+        case .none:
+            break
+        case .cueFlash(let peak):
+            // Ease white ↔ tint.
             let tint = Self.blend(NSColor.white, peak, amount: amount)
+            image = MenuBarIcon.recolored(image, as: tint)
+        case .inMeetingPulse:
+            // Ease yellow ↔ green for the whole in-progress meeting.
+            let tint = Self.blend(Theme.nsPulseYellow, Theme.nsPulseGreen, amount: amount)
             image = MenuBarIcon.recolored(image, as: tint)
         }
         image.isTemplate = false
         button.image = image
     }
 
-    private var shouldFlashMenuBarIcon: Bool {
-        Prefs.menuBarIconWhite
-            && Prefs.menuBarIconFlashCue
-            && countdown.isVisible
+    private var hasMeetingInProgress: Bool {
+        let now = Date()
+        return store.meetings.contains { !$0.isAllDay && $0.start <= now && $0.end > now }
+    }
+
+    private var menuBarIconEffect: MenuBarIconEffect {
+        guard Prefs.menuBarIconWhite else { return .none }
+
+        // Cue flash owns the icon whenever the always-on-top cue is showing.
+        if Prefs.menuBarIconFlashCue, countdown.isVisible {
+            let peak = countdown.meetingHasStarted ? Theme.nsFlashRed : Theme.nsFlashOrange
+            return .cueFlash(peak: peak)
+        }
+
+        // Yellow ↔ green only while a meeting is on and the cue is closed.
+        if Prefs.menuBarIconFlashInMeeting, !countdown.isVisible, hasMeetingInProgress {
+            return .inMeetingPulse
+        }
+
+        return .none
+    }
+
+    private var shouldAnimateMenuBarIcon: Bool {
+        if case .none = menuBarIconEffect { return false }
+        return true
     }
 
     private func syncMenuBarFlash() {
-        if shouldFlashMenuBarIcon {
+        if shouldAnimateMenuBarIcon {
             if flashTimer == nil {
-                flashPhase = -.pi / 2 // start near white, then rise into tint
+                flashPhase = -.pi / 2
                 applyMenuBarIcon()
                 flashTimer = Timer.scheduledTimer(withTimeInterval: flashTickInterval, repeats: true) { [weak self] _ in
                     guard let self else { return }
-                    if self.shouldFlashMenuBarIcon {
+                    if self.shouldAnimateMenuBarIcon {
                         self.flashPhase += (2 * .pi) * (self.flashTickInterval / self.flashPulsePeriod)
                         if self.flashPhase > 2 * .pi {
                             self.flashPhase -= 2 * .pi
