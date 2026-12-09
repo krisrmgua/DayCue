@@ -218,6 +218,11 @@ struct PopoverView: View {
 
             Spacer()
 
+            Text(appVersionLabel)
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(Theme.muted)
+                .help("DayCue version")
+
             Button("Quit") {
                 onQuit()
             }
@@ -227,6 +232,12 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    private var appVersionLabel: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+        return "v\(version)"
     }
 
     private func openMeeting(_ meeting: Meeting) {
