@@ -21,6 +21,7 @@ enum Prefs {
         static let menuBarIconFlashCue = "menuBarIconFlashCue"
         static let menuBarIconFlashInMeeting = "menuBarIconFlashInMeeting"
         static let disabledCalendars = "disabledCalendarIDs"
+        static let alertMutedCalendars = "alertMutedCalendarIDs"
         static let calendarColors = "calendarColorOverrides"
         static let showTimelineZoomIcon = "showTimelineZoomIcon"
         static let alertEnabled = "alertEnabled"
@@ -207,6 +208,26 @@ enum Prefs {
             disabled.insert(calendarID)
         }
         disabledCalendarIDs = disabled
+    }
+
+    /// Calendars that still show in the list/strip but skip cue + alert sound.
+    static var alertMutedCalendarIDs: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.alertMutedCalendars) ?? []) }
+        set { defaults.set(Array(newValue).sorted(), forKey: Key.alertMutedCalendars) }
+    }
+
+    static func isCalendarAlertEnabled(_ calendarID: String) -> Bool {
+        !alertMutedCalendarIDs.contains(calendarID)
+    }
+
+    static func setCalendarAlertEnabled(_ calendarID: String, enabled: Bool) {
+        var muted = alertMutedCalendarIDs
+        if enabled {
+            muted.remove(calendarID)
+        } else {
+            muted.insert(calendarID)
+        }
+        alertMutedCalendarIDs = muted
     }
 
     /// Per-calendar fill overrides as `#RRGGBB` keyed by calendar identifier.

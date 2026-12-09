@@ -21,6 +21,7 @@ struct PreferencesView: View {
     @State private var menuBarIconFlashInMeeting: Bool = Prefs.menuBarIconFlashInMeeting
     @State private var showTimelineZoomIcon: Bool = Prefs.showTimelineZoomIcon
     @State private var enabledByCalendar: [String: Bool] = [:]
+    @State private var alertsByCalendar: [String: Bool] = [:]
     /// Bumps when a color override changes so ColorPicker / Reset refresh.
     @State private var colorRevision: Int = 0
 
@@ -200,6 +201,19 @@ struct PreferencesView: View {
 
                             Spacer(minLength: 4)
 
+                            Toggle(isOn: calendarAlertBinding(for: cal.id)) {
+                                Image(systemName: (alertsByCalendar[cal.id] ?? true) ? "bell.fill" : "bell.slash.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle((alertsByCalendar[cal.id] ?? true) ? Theme.accent : Theme.muted)
+                                    .frame(width: 22, height: 22)
+                                    .contentShape(Rectangle())
+                            }
+                            .toggleStyle(.button)
+                            .buttonStyle(.plain)
+                            .disabled(!(enabledByCalendar[cal.id] ?? Prefs.isCalendarEnabled(cal.id)))
+                            .help("Alerts for this calendar — floating cue, alert sound, and in-meeting icon pulse")
+                            .accessibilityLabel("Alerts for \(cal.name)")
+
                             ColorPicker(
                                 "",
                                 selection: calendarColorBinding(for: cal),
@@ -224,7 +238,7 @@ struct PreferencesView: View {
             } header: {
                 Text("Calendars")
             } footer: {
-                Text("Toggle calendars on/off and pick a fill color for the day strip. Reset restores Calendar.app’s color.")
+                Text("Toggle calendars on/off, mute the bell to skip cue/alerts for that calendar, and pick a day-strip color. Reset restores Calendar.app’s color.")
             }
 
             Section {
@@ -273,6 +287,16 @@ struct PreferencesView: View {
         )
     }
 
+    private func calendarAlertBinding(for id: String) -> Binding<Bool> {
+        Binding(
+            get: { alertsByCalendar[id] ?? Prefs.isCalendarAlertEnabled(id) },
+            set: { enabled in
+                alertsByCalendar[id] = enabled
+                Prefs.setCalendarAlertEnabled(id, enabled: enabled)
+            }
+        )
+    }
+
     private func calendarColorBinding(for cal: DayCueCalendar) -> Binding<Color> {
         Binding(
             get: {
@@ -287,11 +311,14 @@ struct PreferencesView: View {
     }
 
     private func syncCalendarToggles() {
-        var map: [String: Bool] = [:]
+        var enabled: [String: Bool] = [:]
+        var alerts: [String: Bool] = [:]
         for cal in store.calendars {
-            map[cal.id] = Prefs.isCalendarEnabled(cal.id)
+            enabled[cal.id] = Prefs.isCalendarEnabled(cal.id)
+            alerts[cal.id] = Prefs.isCalendarAlertEnabled(cal.id)
         }
-        enabledByCalendar = map
+        enabledByCalendar = enabled
+        alertsByCalendar = alerts
         colorRevision += 1
     }
 

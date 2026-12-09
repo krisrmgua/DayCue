@@ -228,7 +228,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private var hasMeetingInProgress: Bool {
         let now = Date()
-        return store.meetings.contains { !$0.isAllDay && $0.start <= now && $0.end > now }
+        return store.meetings.contains {
+            !$0.isAllDay
+                && $0.start <= now
+                && $0.end > now
+                && Prefs.isCalendarAlertEnabled($0.calendarID)
+        }
     }
 
     private var menuBarIconEffect: MenuBarIconEffect {
@@ -336,7 +341,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let now = Date()
         let lead = TimeInterval(Prefs.alertMinutesBefore * 60)
         guard let meeting = store.meetings.first(where: { meeting in
-            guard !meeting.isAllDay, meeting.end > now else { return false }
+            guard !meeting.isAllDay,
+                  meeting.end > now,
+                  Prefs.isCalendarAlertEnabled(meeting.calendarID) else { return false }
             let trigger = meeting.start.addingTimeInterval(-lead)
             return now >= trigger && now < trigger.addingTimeInterval(30)
         }) else { return }

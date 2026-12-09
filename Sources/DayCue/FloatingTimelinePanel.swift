@@ -270,7 +270,10 @@ private struct FloatingTimelineCard: View {
         TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: false)) { context in
             let now = context.date
             let active = meetings.contains { meeting in
-                !meeting.isAllDay && meeting.start <= now && meeting.end > now
+                !meeting.isAllDay
+                    && meeting.start <= now
+                    && meeting.end > now
+                    && Prefs.isCalendarAlertEnabled(meeting.calendarID)
             }
             let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
             if active {

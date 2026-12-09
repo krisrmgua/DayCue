@@ -259,7 +259,9 @@ final class CalendarStore: ObservableObject {
 
     var nextCueMeeting: Meeting? {
         let now = Date()
-        return meetings.first { $0.end > now }
+        return meetings.first {
+            $0.end > now && Prefs.isCalendarAlertEnabled($0.calendarID)
+        }
     }
 
     static func isAuthorized(_ status: EKAuthorizationStatus) -> Bool {
