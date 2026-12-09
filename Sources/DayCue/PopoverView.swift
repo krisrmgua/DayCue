@@ -269,6 +269,11 @@ private struct MeetingRow: View {
                 statusIcon
                     .frame(width: 16, height: 16)
 
+                RoundedRectangle(cornerRadius: 1, style: .continuous)
+                    .fill(meeting.calendarTint.color)
+                    .frame(width: 2.5, height: 14)
+                    .accessibilityHidden(true)
+
                 Text(meeting.startTimeLabel)
                     .font(.system(size: 12))
                     .foregroundStyle(foreground)

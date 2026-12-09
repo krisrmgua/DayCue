@@ -237,6 +237,9 @@ private struct FloatingTimelineCard: View {
     let meetings: [Meeting]
     let hoverBridge: FloatingTimelineHoverBridge
 
+    /// Full border pulse cycle while a meeting is in progress (seconds).
+    private let inMeetingPulsePeriod: TimeInterval = 2.8
+
     @State private var hoveredMeetingID: String?
     @AppStorage(Prefs.Key.workdayStart) private var workdayStartHour = 9
     @AppStorage(Prefs.Key.workdayEnd) private var workdayEndHour = 17
@@ -256,12 +259,36 @@ private struct FloatingTimelineCard: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color(nsColor: .windowBackgroundColor).opacity(0.92))
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-        )
+        .overlay { inMeetingBorder }
         .onChange(of: hoveredMeetingID) { id in
             hoverBridge.meeting = id.flatMap { mid in meetings.first(where: { $0.id == mid }) }
+        }
+    }
+
+    /// Quiet border normally; slow gold pulse from meeting start until it ends.
+    private var inMeetingBorder: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: false)) { context in
+            let now = context.date
+            let active = meetings.contains { meeting in
+                !meeting.isAllDay && meeting.start <= now && meeting.end > now
+            }
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            if active {
+                let phase = now.timeIntervalSinceReferenceDate * (2 * Double.pi) / inMeetingPulsePeriod
+                let amount = (sin(phase) + 1) * 0.5 // 0…1
+                shape
+                    .strokeBorder(
+                        Theme.floatingInMeetingGold.opacity(0.30 + 0.70 * amount),
+                        lineWidth: 1.25 + 0.75 * amount
+                    )
+                    .shadow(
+                        color: Theme.floatingInMeetingGold.opacity(0.20 + 0.35 * amount),
+                        radius: 2 + 3 * amount
+                    )
+            } else {
+                shape
+                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+            }
         }
     }
 }
