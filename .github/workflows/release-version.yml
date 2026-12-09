@@ -1,0 +1,53 @@
+name: Release version on merge
+
+# When a pull request lands on main, tag the merge commit with the next version and publish a release.
+# The version is bumped from the latest v<major>.<minor>.<patch> tag:
+#   - label "major" on the pull request: major +1, minor and patch reset to 0
+#   - label "minor": minor +1, patch reset to 0
+#   - otherwise: patch +1
+# build-app.sh reads the version from the latest tag, so the app's version follows the merges.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the next version
+        id: next
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+        run: |
+          latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+          latest=${latest:-v0.0.0}
+          IFS=. read -r major minor patch <<< "${latest#v}"
+          case " $LABELS " in
+            *" major "*) major=$((major + 1)); minor=0; patch=0 ;;
+            *" minor "*) minor=$((minor + 1)); patch=0 ;;
+            *)           patch=$((patch + 1)) ;;
+          esac
+          echo "tag=v${major}.${minor}.${patch}" >> "$GITHUB_OUTPUT"
+
+      - name: Tag the merge commit and publish a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.next.outputs.tag }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          gh release create "$TAG" \
+            --target "$SHA" \
+            --title "$TAG" \
+            --notes "Merged from #${PR_NUMBER}: ${PR_TITLE}"

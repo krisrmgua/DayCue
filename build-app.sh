@@ -28,6 +28,15 @@ if [[ -d "$SCRIPT_DIR/Resources/MenuBarIcons" ]]; then
 fi
 printf "APPL????" > "$BUNDLE_DIR/Contents/PkgInfo"
 
+# Version from the latest release tag (v1.2.3), set by the release workflow when a PR
+# lands on main. Build number is the short commit hash so every build is distinct.
+VERSION="$(git -C "$SCRIPT_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null | sed 's/^v//' || true)"
+VERSION="${VERSION:-0.0.0}"
+BUILD="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo dev)"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $BUILD" \
+  "$BUNDLE_DIR/Contents/Info.plist"
+echo "Version ${VERSION} (${BUILD})"
+
 # Identifier-only designated requirement so Calendar TCC survives rebuilds.
 # Ad-hoc default (cdhash) forces a new Full Access prompt every resign.
 printf 'designated => identifier "%s"\n' "$BUNDLE_ID" > "$REQ_FILE"

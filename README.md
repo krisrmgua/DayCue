@@ -49,7 +49,7 @@ Menu bar icon choices (color + white sets):
 ./build-app.sh --install
 ```
 
-Builds a release binary, signs it ad hoc with a stable bundle identifier (`app.daycue`), installs to `~/Applications/DayCue.app`, and launches it.
+Builds a release binary, stamps `CFBundleShortVersionString` from the latest `v*` git tag (auto-bumped when PRs merge to `main`), signs it ad hoc with a stable bundle identifier (`app.daycue`), installs to `~/Applications/DayCue.app`, and launches it. The menu footer shows that version next to Quit.
 
 Build only:
 
