@@ -25,6 +25,9 @@ enum Theme {
     static var nsNeonTeal: NSColor { NSColor(calibratedRed: 0.00, green: 0.90, blue: 0.74, alpha: 1) }
     /// Cue flash — before meeting start.
     static var nsFlashOrange: NSColor { NSColor(calibratedRed: 1.00, green: 0.55, blue: 0.00, alpha: 1) }
-    /// Cue flash — meeting in progress.
+    /// Cue flash — meeting in progress (when in-meeting yellow/green pulse is off).
     static var nsFlashRed: NSColor { NSColor(calibratedRed: 1.00, green: 0.23, blue: 0.19, alpha: 1) }
+    /// In-meeting pulse endpoints.
+    static var nsPulseYellow: NSColor { NSColor(calibratedRed: 1.00, green: 0.84, blue: 0.00, alpha: 1) }
+    static var nsPulseGreen: NSColor { NSColor(calibratedRed: 0.00, green: 0.90, blue: 0.74, alpha: 1) }
 }

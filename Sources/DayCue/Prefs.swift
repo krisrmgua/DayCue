@@ -16,6 +16,7 @@ enum Prefs {
         static let menuBarIcon = "menuBarIcon"
         static let menuBarIconWhite = "menuBarIconWhite"
         static let menuBarIconFlashCue = "menuBarIconFlashCue"
+        static let menuBarIconFlashInMeeting = "menuBarIconFlashInMeeting"
         static let disabledCalendars = "disabledCalendarIDs"
         static let calendarColors = "calendarColorOverrides"
         static let showTimelineZoomIcon = "showTimelineZoomIcon"
@@ -127,8 +128,9 @@ enum Prefs {
         set {
             defaults.set(newValue, forKey: Key.menuBarIconWhite)
             if !newValue {
-                // Flash only applies to the white glyph set.
+                // Flash effects only apply to the white glyph set.
                 defaults.set(false, forKey: Key.menuBarIconFlashCue)
+                defaults.set(false, forKey: Key.menuBarIconFlashInMeeting)
             }
             NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
         }
@@ -139,6 +141,15 @@ enum Prefs {
         get { defaults.bool(forKey: Key.menuBarIconFlashCue) }
         set {
             defaults.set(newValue && menuBarIconWhite, forKey: Key.menuBarIconFlashCue)
+            NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
+        }
+    }
+
+    /// Pulse yellow ↔ green on the white menu bar icon while a meeting is in progress.
+    static var menuBarIconFlashInMeeting: Bool {
+        get { defaults.bool(forKey: Key.menuBarIconFlashInMeeting) }
+        set {
+            defaults.set(newValue && menuBarIconWhite, forKey: Key.menuBarIconFlashInMeeting)
             NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
         }
     }

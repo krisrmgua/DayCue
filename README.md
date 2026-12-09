@@ -34,7 +34,7 @@ Menu bar icon choices (color + white sets):
 - **Join links** — prefers Zoom **Start** for hosts; falls back to join / Meet / Teams / Webex from the event URL, location, or notes
 - **Floating cue** — always-on-top countdown before start, elapsed timer once started; dismissible; position remembered
 - **Meeting alert** — optional sound at start (or up to 10 minutes before); repeat count; default sound is Hero
-- **Menu bar icons** — 10 glyphs in color or white; optional slow pulse (orange before start, red once started) while the cue is visible — stops when you dismiss the cue
+- **Menu bar icons** — 10 glyphs in color or white; optional cue flash (orange → red) while the floating cue is up; optional yellow ↔ green pulse while a meeting is in progress and the cue is closed
 - **Calendars** — enable/disable calendars and override day-strip colors; Reset restores Calendar.app’s color
 - **Launch at login** — optional
 
@@ -67,6 +67,7 @@ Open **Preferences** from the menu footer or right-click the menubar icon.
 | --- | --- |
 | White menu bar icon | on |
 | Flash icon with meeting cue | off (only when white icon is on) |
+| Pulse icon during meetings | off (yellow ↔ green when cue is closed; only when white icon is on) |
 | Menubar icon | people + clock |
 | Floating cue | on, 5 minutes before start |
 | Meeting alert | on, at start, Hero, repeat 3× |
