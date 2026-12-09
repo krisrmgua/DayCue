@@ -28,10 +28,15 @@ Menu bar icon choices (color + white sets):
 
 ## Features
 
-- Today’s timed meetings in a MeetingBar-style list, with a configurable workday timeline strip
-- Prefers Zoom **Start** links for hosts; falls back to join / Meet / Teams / Webex when found in the event URL, location, or notes
-- Floating cue under the menu bar: countdown before start, elapsed timer once started, dismissible, position remembered
-- Preferences for cue timing, day strip hours, launch at login, and menubar icon
+- **Meeting list** — today’s timed events in a compact menu; hover a row to highlight it in that calendar’s color
+- **Day browser** — previous / next day in the header, **Go2 Today** to jump back; reopening the menu always returns to today
+- **Day strip** — configurable workday timeline; overlapping meetings stack in lanes; pills use each calendar’s color; optional Zoom styling (blue fill + white camera)
+- **Join links** — prefers Zoom **Start** for hosts; falls back to join / Meet / Teams / Webex from the event URL, location, or notes
+- **Floating cue** — always-on-top countdown before start, elapsed timer once started; dismissible; position remembered
+- **Meeting alert** — optional sound at start (or up to 10 minutes before); repeat count; default sound is Hero
+- **Menu bar icons** — 10 glyphs in color or white; optional slow pulse (orange before start, red once started) while the cue is visible — stops when you dismiss the cue
+- **Calendars** — enable/disable calendars and override day-strip colors; Reset restores Calendar.app’s color
+- **Launch at login** — optional
 
 ## Requirements
 
@@ -60,11 +65,14 @@ Open **Preferences** from the menu footer or right-click the menubar icon.
 
 | Setting | Default |
 | --- | --- |
+| White menu bar icon | on |
+| Flash icon with meeting cue | off (only when white icon is on) |
+| Menubar icon | people + clock |
 | Floating cue | on, 5 minutes before start |
+| Meeting alert | on, at start, Hero, repeat 3× |
 | Day strip | on, 9 AM–5 PM |
 | Zoom icon in pills | on |
 | Launch at login | off |
-| Menubar icon | people + clock, white |
 
 Prefs live in `UserDefaults` for `app.daycue`.
 
