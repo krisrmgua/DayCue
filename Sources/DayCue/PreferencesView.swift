@@ -7,6 +7,7 @@ struct PreferencesView: View {
     @State private var cueMinutes: Int = Prefs.cueMinutesBefore
     @State private var launchAtLogin: Bool = Prefs.launchAtLogin
     @State private var showTimeline: Bool = Prefs.showTimeline
+    @State private var floatingTimelineEnabled: Bool = Prefs.floatingTimelineEnabled
     @State private var workdayStartHour: Int = Prefs.workdayStartHour
     @State private var workdayEndHour: Int = Prefs.workdayEndHour
     @State private var cueEnabled: Bool = Prefs.cueEnabled
@@ -144,6 +145,9 @@ struct PreferencesView: View {
                 Toggle("Show day strip in menu", isOn: $showTimeline)
                     .onChange(of: showTimeline) { Prefs.showTimeline = $0 }
 
+                Toggle("Floating day strip (always on top)", isOn: $floatingTimelineEnabled)
+                    .onChange(of: floatingTimelineEnabled) { Prefs.floatingTimelineEnabled = $0 }
+
                 Picker("Workday start", selection: $workdayStartHour) {
                     ForEach(5..<14, id: \.self) { hour in
                         Text(hourLabel(hour)).tag(hour)
@@ -166,10 +170,17 @@ struct PreferencesView: View {
 
                 Toggle("Zoom icon in pills", isOn: $showTimelineZoomIcon)
                     .onChange(of: showTimelineZoomIcon) { Prefs.showTimelineZoomIcon = $0 }
+
+                Button("Reset floating strip position") {
+                    Prefs.floatingTimelineOrigin = nil
+                    NotificationCenter.default.post(name: .dayCueFloatingTimelineChanged, object: "reposition")
+                }
+                .help("Places the floating strip under the menu bar")
+                .disabled(!floatingTimelineEnabled)
             } header: {
                 Text("Day strip")
             } footer: {
-                Text("Pills fill with each calendar’s color. With Zoom icon on, Zoom meetings fill blue and show a white camera.")
+                Text("Pills fill with each calendar’s color. With Zoom icon on, Zoom meetings fill blue and show a white camera. The floating strip stays on top of other windows; drag to move. Turn the toggle off to hide it.")
             }
 
             Section {
@@ -232,6 +243,7 @@ struct PreferencesView: View {
             cueMinutes = Prefs.cueMinutesBefore
             launchAtLogin = Prefs.launchAtLogin
             showTimeline = Prefs.showTimeline
+            floatingTimelineEnabled = Prefs.floatingTimelineEnabled
             workdayStartHour = Prefs.workdayStartHour
             workdayEndHour = Prefs.workdayEndHour
             cueEnabled = Prefs.cueEnabled
