@@ -210,11 +210,17 @@ struct DayTimeline: View {
     private func overlapsWorkday(_ meeting: Meeting) -> Bool {
         let cal = Calendar.current
         let dayStart = cal.startOfDay(for: day)
-        guard let workStart = cal.date(bySettingHour: startHour, minute: 0, second: 0, of: dayStart),
+        guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart),
+              let workStart = cal.date(bySettingHour: startHour, minute: 0, second: 0, of: dayStart),
               let workEnd = cal.date(bySettingHour: endHour, minute: 0, second: 0, of: dayStart) else {
             return false
         }
-        return meeting.start < workEnd && meeting.end > workStart
+        // Must intersect this calendar day first — EventKit can return out-of-range
+        // / recurring instances, and hour-only layout used to plot them on the wrong day.
+        let overlapStart = max(meeting.start, dayStart)
+        let overlapEnd = min(meeting.end, dayEnd)
+        guard overlapStart < overlapEnd else { return false }
+        return overlapStart < workEnd && overlapEnd > workStart
     }
 
     private func pillFrame(for item: LaidOutMeeting, width: CGFloat) -> CGRect {
@@ -226,10 +232,11 @@ struct DayTimeline: View {
         return CGRect(x: x, y: y, width: w, height: pillHeight)
     }
 
+    /// Minutes from the strip’s workday start, relative to `day` (not raw clock hour).
     private func clampedMinutes(_ date: Date) -> CGFloat {
         let cal = Calendar.current
-        let comps = cal.dateComponents([.hour, .minute], from: date)
-        let mins = CGFloat((comps.hour ?? 0) * 60 + (comps.minute ?? 0))
+        let dayStart = cal.startOfDay(for: day)
+        let mins = CGFloat(date.timeIntervalSince(dayStart) / 60)
         let start = CGFloat(startHour * 60)
         let end = CGFloat(endHour * 60)
         return min(max(mins, start), end) - start

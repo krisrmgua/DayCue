@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import EventKit
+import Combine
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
@@ -18,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var flashPhase: Double = 0
     /// Meeting already alerted this run, so the 1s tick does not replay the sound.
     private var alertedMeetingID: String?
+    private var cancellables = Set<AnyCancellable>()
 
     /// Full pulse cycle length (cue white↔tint, or in-meeting yellow↔green).
     private let flashPulsePeriod: TimeInterval = 2.2
@@ -75,9 +77,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         setupPopover()
         store.start()
 
-        cueTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        // Push new / rescheduled meetings to the floating strip as soon as the store refreshes.
+        store.$meetings
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.syncFloatingTimeline()
+            }
+            .store(in: &cancellables)
+
+        let cue = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             self?.tickCue()
         }
+        RunLoop.main.add(cue, forMode: .common)
+        cueTimer = cue
         // First cue pass after store may have loaded.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.tickCue()
@@ -308,7 +320,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func syncFloatingTimeline() {
         // Always today’s meetings — independent of the popover day browser.
-        floatingTimeline.sync(meetings: store.meetings)
+        // Drop anything that does not intersect local today (defensive vs EventKit extras).
+        let cal = Calendar.current
+        let dayStart = cal.startOfDay(for: Date())
+        guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else {
+            floatingTimeline.sync(meetings: [])
+            return
+        }
+        let todays = store.meetings.filter { $0.start < dayEnd && $0.end > dayStart }
+        floatingTimeline.sync(meetings: todays)
     }
 
     private func playAlertIfNeeded() {
