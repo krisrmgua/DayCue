@@ -1,18 +1,22 @@
 # DayCue
 
-macOS menu bar app for today’s calendar meetings.
+macOS menu bar app for today’s calendar meetings — and optionally your current Jira sprint.
 
-DayCue reads events from Apple Calendar (including Google calendars synced into Calendar), lists them in a compact menu, and can float a small always-on-top cue before a meeting starts. Click a meeting (or the cue’s join button) to open Zoom / Meet when a link is present. An optional always-on-top day strip shows the workday at a glance — hover a pill for meeting details, click a Zoom pill to join.
+DayCue reads events from Apple Calendar (including Google calendars synced into Calendar), lists them in a compact menu, and can float a small always-on-top cue before a meeting starts. Hover a meeting for time, calendar, location, and notes; click to open Zoom / Meet when a link is present. Turn on Jira in Preferences to show the active sprint under the meeting list — hover a ticket for summary / description / comments, click to open in Jira, right-click to change status.
 
 <p align="center">
-  <img src="docs/screenshots/popover.png" alt="DayCue menu — today’s meetings and day strip" width="406" />
+  <img src="docs/screenshots/popover.png" alt="DayCue menu — meetings and active Jira sprint" width="406" />
 </p>
 
 ## Screenshots
 
-| Menu | Floating cue | Preferences |
+| Menu | Meeting hover | Jira hover |
 | --- | --- | --- |
-| <img src="docs/screenshots/popover.png" alt="DayCue menu" width="260" /> | <img src="docs/screenshots/cue.png" alt="Floating meeting cue" width="260" /> | <img src="docs/screenshots/preferences.png" alt="DayCue Preferences" width="260" /> |
+| <img src="docs/screenshots/popover.png" alt="DayCue menu with sprint list" width="260" /> | <img src="docs/screenshots/meeting-tooltip.png" alt="Meeting speech-bubble tooltip" width="260" /> | <img src="docs/screenshots/jira-tooltip.png" alt="Jira ticket speech-bubble tooltip" width="260" /> |
+
+| Floating cue | Preferences |
+| --- | --- |
+| <img src="docs/screenshots/cue.png" alt="Floating meeting cue" width="260" /> | <img src="docs/screenshots/preferences.png" alt="DayCue Preferences" width="260" /> |
 
 Day strip in the menu (9 AM–5 PM) with a high-contrast now needle:
 
@@ -34,21 +38,24 @@ Menu bar icon choices (color + white sets):
 
 ## Features
 
-- **Meeting list** — today’s timed events in a compact menu; hover a row to highlight it in that calendar’s color
+- **Meeting list** — today’s timed events in a compact menu; hover a row to highlight it in that calendar’s color and open a speech-bubble card (title, time range, calendar, Zoom/join, expandable location + notes)
 - **Day browser** — previous / next day in the header, **Go2 Today** to jump back; reopening the menu always returns to today
 - **Day strip** — configurable workday timeline; overlapping meetings stack in lanes; pills use each calendar’s color; optional Zoom styling (blue fill + white camera); full-height white now needle with dark halo
 - **Floating day strip** — optional always-on-top compact strip (prefs toggle; drag to move, position remembered); hover shows a meeting card (title, time, calendar); click a Zoom / join pill to open the link
 - **Join links** — prefers Zoom **Start** for hosts; falls back to join / Meet / Teams / Webex from the event URL, location, or notes
 - **Floating cue** — always-on-top countdown before start, elapsed timer once started; dismissible; position remembered
 - **Meeting alert** — optional sound at start (or up to 10 minutes before); repeat count; default sound is Hero
+- **Jira sprint list** (optional) — current open sprint under the meeting list; status colors and story points; hover for formatted description / comments; click opens the ticket; right-click changes status (Parent-required workflows are called out clearly)
 - **Menu bar icons** — 10 glyphs in color or white; optional cue flash (orange → red) while the floating cue is up; optional yellow ↔ green pulse while a meeting is in progress and the cue is closed
 - **Calendars** — enable/disable calendars and override day-strip colors; Reset restores Calendar.app’s color
+- **Outside click dismiss** — clicking the desktop closes the menu and any hover card
 - **Launch at login** — optional
 
 ## Requirements
 
 - macOS 13+
 - Calendar access (System Settings → Privacy & Security → Calendars) — choose **Full Access**
+- Optional: Jira Cloud site + Atlassian API token (Preferences → Jira)
 
 ## Build / install
 
@@ -72,6 +79,12 @@ Open Preferences from the menu footer, right-click the menubar icon, or:
 /path/to/DayCue.app/Contents/MacOS/DayCue --open-preferences
 ```
 
+Regenerate README screenshots (writes into `docs/screenshots/`, then quits):
+
+```bash
+/path/to/DayCue.app/Contents/MacOS/DayCue --capture-docs "$(pwd)/docs/screenshots"
+```
+
 ## Preferences
 
 Open **Preferences** from the menu footer or right-click the menubar icon.
@@ -87,13 +100,16 @@ Open **Preferences** from the menu footer or right-click the menubar icon.
 | Day strip | on, 9 AM–5 PM |
 | Floating day strip | off (always on top; hover card + click-to-join) |
 | Zoom icon in pills | on |
+| Jira sprint list | off — site URL, Atlassian email, API token, assigned-to-me, max issues |
 | Launch at login | off |
 
-Prefs live in `UserDefaults` for `app.daycue`.
+Prefs live in `UserDefaults` for `app.daycue`. The Jira API token is stored under `~/Library/Application Support/DayCue/` (mode `0600`), not Keychain, so ad-hoc rebuilds do not re-prompt.
 
 ## Privacy
 
 DayCue reads calendar events locally via EventKit. It does not send calendar data to a network service. Join links open in the system default handler (Zoom / browser).
+
+Optional Jira support talks only to your configured Atlassian site (`/rest/api/3/...`) with the API token you paste in Preferences. The token stays on disk in Application Support; sprint issue data is fetched to display in the menu and is not uploaded elsewhere.
 
 ## Contributing
 

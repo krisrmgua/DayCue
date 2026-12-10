@@ -5,6 +5,7 @@ struct PopoverView: View {
     @ObservedObject var store: CalendarStore
     @ObservedObject var jiraStore: JiraStore
     var jiraHoverBridge: JiraHoverBridge
+    var meetingHoverBridge: MeetingHoverBridge
     var onHoldPopover: (() -> Void)? = nil
     var onReleasePopover: (() -> Void)? = nil
     var onPreferences: () -> Void
@@ -189,11 +190,21 @@ struct PopoverView: View {
                     ) {
                         openMeeting(meeting)
                     }
+                    .background(
+                        ScreenFrameReader(enabled: hoveredMeetingID == meeting.id) { rect in
+                            meetingHoverBridge.setRowFrame(rect)
+                        }
+                        .id("meeting-frame-\(meeting.id)")
+                    )
                     .onHover { hovering in
                         if hovering {
                             hoveredMeetingID = meeting.id
+                            hoveredIssueKey = nil
+                            jiraHoverBridge.clear()
+                            meetingHoverBridge.setMeeting(meeting)
                         } else if hoveredMeetingID == meeting.id {
                             hoveredMeetingID = nil
+                            meetingHoverBridge.scheduleClear?(meeting.id)
                         }
                     }
                 }
@@ -285,6 +296,8 @@ struct PopoverView: View {
                         .onHover { hovering in
                             if hovering {
                                 hoveredIssueKey = issue.key
+                                hoveredMeetingID = nil
+                                meetingHoverBridge.clear()
                                 jiraHoverBridge.setIssue(issue)
                                 if issue.activityLine.contains("comment") {
                                     Task {
