@@ -112,6 +112,10 @@ struct Meeting: Identifiable, Equatable {
     /// Zoom / Meet / other join URL scraped from the event (Start preferred over Join for Zoom).
     let joinURL: URL?
     let isAllDay: Bool
+    /// Event location (room / address / dial-in blurb), if set.
+    let location: String?
+    /// Plain-text notes / description from Calendar.
+    let notes: String?
 
     /// Back-compat alias used by older call sites.
     var zoomURL: URL? { joinURL }
@@ -171,8 +175,38 @@ struct Meeting: Identifiable, Equatable {
                 location: event.location,
                 notes: event.notes
             ),
-            isAllDay: event.isAllDay
+            isAllDay: event.isAllDay,
+            location: event.location?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            notes: plainNotes(event.notes)
         )
+    }
+
+    /// Calendar notes are often HTML — flatten to readable plain text.
+    private static func plainNotes(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        var s = raw
+        let patterns: [(String, String)] = [
+            (#"(?i)<br\s*/?>"#, "\n"),
+            (#"(?i)</p\s*>"#, "\n\n"),
+            (#"(?i)</div\s*>"#, "\n"),
+            (#"(?i)<li[^>]*>"#, "• "),
+            (#"(?i)</li\s*>"#, "\n"),
+            (#"<[^>]+>"#, ""),
+            (#"&nbsp;"#, " "),
+            (#"&amp;"#, "&"),
+            (#"&lt;"#, "<"),
+            (#"&gt;"#, ">"),
+            (#"&quot;"#, "\""),
+            (#"&#39;"#, "'")
+        ]
+        for (pattern, replacement) in patterns {
+            s = s.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+        }
+        s = s
+            .replacingOccurrences(of: "[ \\t]+\\n", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.nilIfEmpty
     }
 }
 

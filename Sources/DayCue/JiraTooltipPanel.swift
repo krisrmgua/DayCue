@@ -55,103 +55,15 @@ final class JiraHoverBridge {
     }
 }
 
-/// Reports a SwiftUI view's frame in AppKit screen coordinates (throttled).
-struct ScreenFrameReader: NSViewRepresentable {
-    var enabled: Bool
-    var onChange: (NSRect) -> Void
-
-    func makeNSView(context: Context) -> ReaderView {
-        let view = ReaderView()
-        view.enabled = enabled
-        view.onChange = onChange
-        return view
-    }
-
-    func updateNSView(_ nsView: ReaderView, context: Context) {
-        let wasEnabled = nsView.enabled
-        nsView.enabled = enabled
-        nsView.onChange = onChange
-        // Do not report synchronously from updateNSView — that re-enters SwiftUI.
-        if enabled {
-            // Re-hovering the same row must report again (lastReported would otherwise skip).
-            nsView.scheduleReport(force: !wasEnabled)
-        } else if wasEnabled {
-            nsView.reset()
-        }
-    }
-
-    final class ReaderView: NSView {
-        var enabled = false
-        var onChange: ((NSRect) -> Void)?
-        private var lastReported: NSRect = .zero
-        private var pending: DispatchWorkItem?
-        private var forceNext = false
-
-        override func layout() {
-            super.layout()
-            if enabled { scheduleReport(force: false) }
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if enabled { scheduleReport(force: true) }
-        }
-
-        func reset() {
-            pending?.cancel()
-            pending = nil
-            lastReported = .zero
-            forceNext = false
-        }
-
-        func scheduleReport(force: Bool) {
-            if force { forceNext = true }
-            pending?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                self?.report()
-            }
-            pending = work
-            DispatchQueue.main.async(execute: work)
-        }
-
-        func report() {
-            guard enabled, let window, bounds.width > 1, bounds.height > 1 else { return }
-            let inWindow = convert(bounds, to: nil)
-            let screen = window.convertToScreen(inWindow)
-            let force = forceNext
-            forceNext = false
-            if !force,
-               abs(screen.midY - lastReported.midY) < 1,
-               abs(screen.midX - lastReported.midX) < 1,
-               abs(screen.height - lastReported.height) < 1 {
-                return
-            }
-            lastReported = screen
-            onChange?(screen)
-        }
-    }
-}
-
-enum JiraTooltipPlacement: Equatable {
-    /// Tooltip left of the menu — caret on the right, pointing at the row.
-    case leading
-    /// Tooltip right of the menu — caret on the left.
-    case trailing
-    /// Tooltip above the menu — caret on the bottom.
-    case top
-    /// Tooltip below the menu — caret on the top.
-    case bottom
-}
-
 /// Shared hover-card state so expand/collapse survives issue refreshes.
 final class JiraTooltipModel: ObservableObject {
     @Published var issue: JiraIssue?
-    @Published var placement: JiraTooltipPlacement = .leading
+    @Published var placement: TooltipPlacement = .leading
     @Published var caretFraction: CGFloat = 0.5
     /// Section ids currently expanded. Empty = all collapsed.
     @Published var expanded: Set<String> = []
 
-    func show(_ issue: JiraIssue, placement: JiraTooltipPlacement, caretFraction: CGFloat) {
+    func show(_ issue: JiraIssue, placement: TooltipPlacement, caretFraction: CGFloat) {
         if self.issue?.key != issue.key {
             expanded = []
         }
@@ -261,6 +173,14 @@ final class JiraTooltipController {
         releasePopover?()
     }
 
+    /// README capture helper — expand disclosure rows before snapshotting.
+    func expandSectionsForDocs(_ sections: [String]) {
+        for section in sections {
+            model.expanded.insert(section)
+        }
+        relayoutKeepingAnchor()
+    }
+
     var panelWindow: NSWindow? { panel }
 
     private func sync(_ issue: JiraIssue?) {
@@ -279,10 +199,11 @@ final class JiraTooltipController {
         clearWorkItem?.cancel()
         let targetY = lastTargetY
         let anchor = popoverContentScreenRect()
-        let draft = layoutFrame(
+        let draft = TooltipLayout.frame(
             size: NSSize(width: 340, height: 120),
             anchor: anchor,
-            targetY: targetY
+            targetY: targetY,
+            mouse: lastMouse
         )
         model.show(issue, placement: draft.placement, caretFraction: draft.caretFraction)
 
@@ -358,7 +279,12 @@ final class JiraTooltipController {
         }()
         lastTargetY = aimY
 
-        let final = layoutFrame(size: size, anchor: anchor ?? popoverContentScreenRect(), targetY: aimY)
+        let final = TooltipLayout.frame(
+            size: size,
+            anchor: anchor ?? popoverContentScreenRect(),
+            targetY: aimY,
+            mouse: lastMouse
+        )
         if model.placement != final.placement {
             model.placement = final.placement
         }
@@ -368,91 +294,6 @@ final class JiraTooltipController {
 
         panel.setContentSize(size)
         panel.setFrameOrigin(final.origin)
-    }
-
-    private struct Layout {
-        var origin: NSPoint
-        var placement: JiraTooltipPlacement
-        var caretFraction: CGFloat
-    }
-
-    /// Prefer left of the popover; flip to right / above / below if that clips the screen.
-    /// `targetY` is the screen Y the caret tip should hit (ticket row midY).
-    private func layoutFrame(size: NSSize, anchor: NSRect?, targetY: CGFloat) -> Layout {
-        // Tip just kisses the menu edge — deep overlap made the caret vanish into the list bg.
-        let overlap: CGFloat = 3
-        let mouse = lastMouse
-        let screen = (anchor.flatMap { anchorScreen(for: $0) })
-            ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
-            ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1400, height: 900)
-
-        // Aim the caret tip at the ticket row midY. Prefer centering the bubble on
-        // that Y; if screen edges clamp it, slide the caret so the tip still hits.
-        var placement: JiraTooltipPlacement = .leading
-        var x: CGFloat
-        var y = targetY - size.height / 2
-
-        if let anchor {
-            let leftX = anchor.minX - size.width + overlap
-            let rightX = anchor.maxX - overlap
-            if leftX >= visible.minX + 4 {
-                placement = .leading
-                x = leftX
-            } else if rightX + size.width <= visible.maxX - 4 {
-                placement = .trailing
-                x = rightX
-            } else {
-                x = min(max(anchor.midX - size.width / 2, visible.minX + 4),
-                        visible.maxX - size.width - 4)
-                let above = anchor.maxY - overlap
-                let below = anchor.minY - size.height + overlap
-                if above + size.height <= visible.maxY {
-                    placement = .top
-                    y = above
-                } else {
-                    placement = .bottom
-                    y = max(below, visible.minY + 4)
-                }
-            }
-        } else {
-            x = mouse.x - size.width + overlap
-            if x < visible.minX + 4 {
-                placement = .trailing
-                x = mouse.x - overlap
-            } else {
-                placement = .leading
-            }
-        }
-
-        x = min(max(x, visible.minX + 4), visible.maxX - size.width - 4)
-        y = min(max(y, visible.minY + 4), visible.maxY - size.height - 4)
-
-        let adjustedCaret: CGFloat
-        switch placement {
-        case .leading, .trailing:
-            // SwiftUI Shape Y grows downward: frac 0 = top. AppKit tip Y =
-            // origin.y + height * (1 - frac). Solve for frac so tip == targetY.
-            let fromTop = 1 - ((targetY - y) / max(size.height, 1))
-            adjustedCaret = min(max(fromTop, 0.12), 0.88)
-            // Re-anchor Y so the (possibly clamped) caret tip still lands on targetY.
-            let tipFromBottom = size.height * (1 - adjustedCaret)
-            let aimedY = targetY - tipFromBottom
-            y = min(max(aimedY, visible.minY + 4), visible.maxY - size.height - 4)
-        case .top, .bottom:
-            let fromLeading = ((anchor?.midX ?? mouse.x) - x) / max(size.width, 1)
-            adjustedCaret = min(max(fromLeading, 0.12), 0.88)
-        }
-
-        return Layout(
-            origin: NSPoint(x: x, y: y),
-            placement: placement,
-            caretFraction: adjustedCaret
-        )
-    }
-
-    private func anchorScreen(for frame: NSRect) -> NSScreen? {
-        NSScreen.screens.first { NSIntersectsRect($0.frame, frame) } ?? NSScreen.main
     }
 }
 
@@ -845,139 +686,5 @@ private struct FormattedJiraText: View {
             return Text(attributed)
         }
         return Text(value)
-    }
-}
-
-// MARK: - Speech bubble
-
-private enum BubbleMetrics {
-    static let corner: CGFloat = 8
-    static let caretDepth: CGFloat = 11
-    static let caretHalf: CGFloat = 8
-}
-
-private struct SpeechBubbleBackground: View {
-    let placement: JiraTooltipPlacement
-    let caretFraction: CGFloat
-
-    private var fill: some ShapeStyle {
-        Color(nsColor: .windowBackgroundColor).opacity(0.94)
-    }
-
-    var body: some View {
-        let body = BubbleBodyShape(placement: placement)
-        let caret = BubbleCaretShape(placement: placement, caretFraction: caretFraction, closed: true)
-        let caretEdges = BubbleCaretShape(placement: placement, caretFraction: caretFraction, closed: false)
-        ZStack {
-            body
-                .fill(.regularMaterial)
-            body
-                .fill(fill)
-            caret
-                .fill(fill)
-            // Only the two sides that meet at the tip — not the base against the body.
-            caretEdges
-                .stroke(Color.primary.opacity(0.55), lineWidth: 1.2)
-            caretEdges
-                .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
-            body
-                .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
-                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
-        }
-    }
-}
-
-private struct BubbleBodyShape: InsettableShape {
-    var placement: JiraTooltipPlacement
-    var insetAmount: CGFloat = 0
-
-    func inset(by amount: CGFloat) -> BubbleBodyShape {
-        var copy = self
-        copy.insetAmount += amount
-        return copy
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: insetAmount, dy: insetAmount)
-        guard r.width > 4, r.height > 4 else { return Path() }
-        var body = r
-        switch placement {
-        case .leading:
-            body.size.width -= BubbleMetrics.caretDepth
-        case .trailing:
-            body.origin.x += BubbleMetrics.caretDepth
-            body.size.width -= BubbleMetrics.caretDepth
-        case .top:
-            body.size.height -= BubbleMetrics.caretDepth
-        case .bottom:
-            body.origin.y += BubbleMetrics.caretDepth
-            body.size.height -= BubbleMetrics.caretDepth
-        }
-        let radius = min(BubbleMetrics.corner, min(body.width, body.height) / 2)
-        return Path(roundedRect: body, cornerRadius: radius)
-    }
-}
-
-private struct BubbleCaretShape: Shape {
-    var placement: JiraTooltipPlacement
-    var caretFraction: CGFloat
-    /// When false, only the two edges that meet at the tip (no base across the body).
-    var closed: Bool = true
-
-    func path(in rect: CGRect) -> Path {
-        guard rect.width > 4, rect.height > 4 else { return Path() }
-
-        var body = rect
-        switch placement {
-        case .leading:
-            body.size.width -= BubbleMetrics.caretDepth
-        case .trailing:
-            body.origin.x += BubbleMetrics.caretDepth
-            body.size.width -= BubbleMetrics.caretDepth
-        case .top:
-            body.size.height -= BubbleMetrics.caretDepth
-        case .bottom:
-            body.origin.y += BubbleMetrics.caretDepth
-            body.size.height -= BubbleMetrics.caretDepth
-        }
-
-        let half = BubbleMetrics.caretHalf
-        let frac = min(max(caretFraction, 0.12), 0.88)
-        let tip: CGPoint
-        let a: CGPoint
-        let b: CGPoint
-
-        switch placement {
-        case .leading:
-            // frac is from the top (SwiftUI).
-            let cy = body.minY + body.height * frac
-            tip = CGPoint(x: rect.maxX, y: cy)
-            a = CGPoint(x: body.maxX - 0.5, y: cy - half)
-            b = CGPoint(x: body.maxX - 0.5, y: cy + half)
-        case .trailing:
-            let cy = body.minY + body.height * frac
-            tip = CGPoint(x: rect.minX, y: cy)
-            a = CGPoint(x: body.minX + 0.5, y: cy - half)
-            b = CGPoint(x: body.minX + 0.5, y: cy + half)
-        case .top:
-            let cx = body.minX + body.width * frac
-            tip = CGPoint(x: cx, y: rect.maxY)
-            a = CGPoint(x: cx - half, y: body.maxY - 0.5)
-            b = CGPoint(x: cx + half, y: body.maxY - 0.5)
-        case .bottom:
-            let cx = body.minX + body.width * frac
-            tip = CGPoint(x: cx, y: rect.minY)
-            a = CGPoint(x: cx - half, y: body.minY + 0.5)
-            b = CGPoint(x: cx + half, y: body.minY + 0.5)
-        }
-
-        var path = Path()
-        path.move(to: a)
-        path.addLine(to: tip)
-        path.addLine(to: b)
-        if closed {
-            path.closeSubpath()
-        }
-        return path
     }
 }

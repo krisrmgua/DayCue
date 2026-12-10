@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let preferences = PreferencesWindowController()
     private let jiraHoverBridge = JiraHoverBridge()
     private let jiraTooltip = JiraTooltipController()
+    private let meetingHoverBridge = MeetingHoverBridge()
+    private let meetingTooltip = MeetingTooltipController()
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
     private var cueTimer: Timer?
@@ -114,6 +116,124 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.preferences.show(store: self.store, jiraStore: self.jiraStore)
             }
         }
+
+        // `DayCue.app/Contents/MacOS/DayCue --capture-docs [outdir]` — write README screenshots then quit.
+        if DocsCapture.isEnabled {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+                self?.runDocsCapture()
+            }
+        }
+    }
+
+    /// Opens the menu + tooltips, dumps PNGs into docs/screenshots (or --capture-docs path), then quits.
+    private func runDocsCapture() {
+        Task { @MainActor in
+            await store.resetViewedDayToToday()
+            await store.refresh()
+            await jiraStore.refresh()
+
+            guard let button = statusItem.button else {
+                print("docs-capture: no status item")
+                NSApp.terminate(nil)
+                return
+            }
+
+            popover.behavior = .applicationDefined
+            popover.animates = false
+            if !popover.isShown {
+                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            }
+            hardenPopoverBackground()
+            // Let SwiftUI settle on content size / Jira list.
+            try? await Task.sleep(nanoseconds: 700_000_000)
+
+            let popoverWindow = popover.contentViewController?.view.window
+            _ = DocsCapture.saveWindow(popoverWindow, name: "popover")
+
+            // Meeting tooltip — use a real event when present, else a docs stand-in.
+            if let popoverWindow {
+                jiraTooltip.hide()
+                let meeting = store.viewedMeetings.first(where: { !$0.isPast })
+                    ?? store.viewedMeetings.first
+                    ?? docsSampleMeeting()
+                let row = docsFakeRowRect(in: popoverWindow, fromTop: 100, height: 24)
+                meetingHoverBridge.setMeeting(meeting, rowScreenRect: row)
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                meetingTooltip.expandSectionsForDocs(["location", "notes"])
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                _ = DocsCapture.saveWindow(meetingTooltip.panelWindow, name: "meeting-tooltip")
+            }
+
+            // Jira tooltip with description expanded for a richer README shot.
+            if let issue = jiraStore.issues.first,
+               let popoverWindow {
+                meetingTooltip.hide()
+                let row = docsFakeRowRect(in: popoverWindow, fromTop: popoverWindow.frame.height - 100, height: 40)
+                jiraHoverBridge.setIssue(issue, rowScreenRect: row)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                // Keep disclosures collapsed — full expanded descriptions are README-tall.
+                _ = DocsCapture.saveWindow(jiraTooltip.panelWindow, name: "jira-tooltip")
+            }
+
+            meetingTooltip.hide()
+            jiraTooltip.hide()
+            popover.performClose(nil)
+
+            preferences.show(store: store, jiraStore: jiraStore)
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if let prefs = NSApp.windows.first(where: { $0.title == "DayCue Preferences" }) {
+                prefs.setContentSize(NSSize(width: 520, height: 780))
+                prefs.center()
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                _ = DocsCapture.saveWindow(prefs, name: "preferences")
+                // Scroll to the Jira prefs block for a second shot.
+                docsScrollPreferencesToBottom(prefs)
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                _ = DocsCapture.saveWindow(prefs, name: "preferences-jira")
+            }
+
+            print("docs-capture: done → \(DocsCapture.outputDirectory.path)")
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func docsSampleMeeting() -> Meeting {
+        let start = Calendar.current.date(bySettingHour: 10, minute: 30, second: 0, of: Date()) ?? Date()
+        let end = start.addingTimeInterval(1800)
+        return Meeting(
+            id: "docs-sample",
+            title: "Sprint Planning",
+            start: start,
+            end: end,
+            calendarID: "docs",
+            calendarName: "Work",
+            calendarTint: CalendarTint(red: 0.20, green: 0.55, blue: 0.95),
+            joinURL: URL(string: "https://zoom.us/j/123456789"),
+            isAllDay: false,
+            location: "Zoom · Building A",
+            notes: "Agenda\n• Review sprint goals\n• Point remaining stories\n• Call out blockers"
+        )
+    }
+
+    /// Screen rect for a synthetic row so the speech-bubble caret has something to aim at.
+    private func docsFakeRowRect(in popoverWindow: NSWindow, fromTop: CGFloat, height: CGFloat) -> NSRect {
+        let frame = popoverWindow.frame
+        let y = frame.maxY - fromTop - height
+        return NSRect(x: frame.minX + 8, y: y, width: max(40, frame.width - 16), height: height)
+    }
+
+    private func docsScrollPreferencesToBottom(_ window: NSWindow) {
+        var stack: [NSView] = [window.contentView].compactMap { $0 }
+        while let view = stack.popLast() {
+            if let scroll = view as? NSScrollView {
+                let doc = scroll.documentView
+                let maxY = max(0, (doc?.bounds.height ?? 0) - scroll.contentView.bounds.height)
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: maxY))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                return
+            }
+            stack.append(contentsOf: view.subviews)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -124,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         countdown.hide()
         floatingTimeline.hide()
         jiraTooltip.hide()
+        meetingTooltip.hide()
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         if let localClickMonitor { NSEvent.removeMonitor(localClickMonitor) }
     }
@@ -134,31 +255,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentSize = NSSize(width: Theme.popoverWidth, height: 120)
         popover.animates = true
 
+        let popoverContentScreenRect: () -> NSRect? = { [weak self] in
+            guard let view = self?.popover.contentViewController?.view,
+                  let window = view.window else { return nil }
+            // Use content bounds, not the popover window frame (that includes empty chrome).
+            let inWindow = view.convert(view.bounds, to: nil)
+            return window.convertToScreen(inWindow)
+        }
+        let holdPopover: () -> Void = { [weak self] in
+            self?.popover.behavior = .applicationDefined
+        }
+        let releasePopover: () -> Void = { [weak self] in
+            self?.popover.behavior = .transient
+        }
+
         jiraTooltip.attach(
             bridge: jiraHoverBridge,
-            popoverContentScreenRect: { [weak self] in
-                guard let view = self?.popover.contentViewController?.view,
-                      let window = view.window else { return nil }
-                // Use content bounds, not the popover window frame (that includes empty chrome).
-                let inWindow = view.convert(view.bounds, to: nil)
-                return window.convertToScreen(inWindow)
-            },
+            popoverContentScreenRect: popoverContentScreenRect,
             // Keep NSPopover from auto-closing while the external tooltip is in use.
             // Outside-click monitors still dismiss both (they ignore this flag).
-            holdPopover: { [weak self] in
-                self?.popover.behavior = .applicationDefined
-            },
-            releasePopover: { [weak self] in
-                self?.popover.behavior = .transient
-            }
+            holdPopover: holdPopover,
+            releasePopover: releasePopover
+        )
+        meetingTooltip.attach(
+            bridge: meetingHoverBridge,
+            popoverContentScreenRect: popoverContentScreenRect,
+            holdPopover: holdPopover,
+            releasePopover: releasePopover
         )
 
         let root = PopoverView(
             store: store,
             jiraStore: jiraStore,
             jiraHoverBridge: jiraHoverBridge,
+            meetingHoverBridge: meetingHoverBridge,
             onHoldPopover: { [weak self] in
                 self?.jiraTooltip.hide()
+                self?.meetingTooltip.hide()
                 self?.popover.behavior = .applicationDefined
             },
             onReleasePopover: { [weak self] in
@@ -194,7 +327,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] event in
             guard let self else { return event }
-            guard self.popover.isShown || self.jiraTooltip.panelWindow?.isVisible == true else {
+            let jiraVisible = self.jiraTooltip.panelWindow?.isVisible == true
+            let meetingVisible = self.meetingTooltip.panelWindow?.isVisible == true
+            guard self.popover.isShown || jiraVisible || meetingVisible else {
                 return event
             }
             // Alerts (transition errors, etc.) — leave UI alone until dismissed.
@@ -202,11 +337,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             let popoverWindow = self.popover.contentViewController?.view.window
             let statusWindow = self.statusItem.button?.window
-            let tooltipWindow = self.jiraTooltip.panelWindow
+            let jiraWindow = self.jiraTooltip.panelWindow
+            let meetingWindow = self.meetingTooltip.panelWindow
             if let clicked = event.window {
                 if clicked === popoverWindow
                     || clicked === statusWindow
-                    || clicked === tooltipWindow {
+                    || clicked === jiraWindow
+                    || clicked === meetingWindow {
                     return event
                 }
                 // Status-change form is a floating panel — keep it usable.
@@ -219,11 +356,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// Close the menu + Jira hover card. Safe to call when neither is shown.
+    /// Close the menu + hover cards. Safe to call when none are shown.
     private func closePopoverAndTooltip() {
         let tooltipVisible = jiraTooltip.panelWindow?.isVisible == true
+            || meetingTooltip.panelWindow?.isVisible == true
         guard popover.isShown || tooltipVisible else { return }
         jiraTooltip.hide()
+        meetingTooltip.hide()
         popover.behavior = .transient
         if popover.isShown {
             popover.performClose(nil)
@@ -460,6 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         jiraTooltip.hide()
+        meetingTooltip.hide()
         Task { await store.resetViewedDayToToday() }
     }
 }
