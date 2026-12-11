@@ -214,10 +214,14 @@ struct PopoverView: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
+            // Layout 7 — Daily Agenda: vertical time spine + tinted meeting cards.
+            let meetings = store.viewedMeetings
             let list = VStack(alignment: .leading, spacing: 0) {
-                ForEach(store.viewedMeetings) { meeting in
-                    MeetingRow(
+                ForEach(Array(meetings.enumerated()), id: \.element.id) { index, meeting in
+                    AgendaMeetingRow(
                         meeting: meeting,
+                        isFirst: index == 0,
+                        isLast: index == meetings.count - 1,
                         isHighlighted: hoveredMeetingID == meeting.id
                     ) {
                         openMeeting(meeting)
@@ -241,7 +245,7 @@ struct PopoverView: View {
                     }
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 6)
 
             // Only scroll when the day is long; otherwise hug content.
             if estimatedListHeight > maxListHeight {
@@ -255,9 +259,9 @@ struct PopoverView: View {
         }
     }
 
-    /// Compact row ~22pt + padding.
+    /// Agenda card row ~40pt + padding.
     private var estimatedListHeight: CGFloat {
-        CGFloat(store.viewedMeetings.count) * 22 + 8
+        CGFloat(store.viewedMeetings.count) * 40 + 12
     }
 
     private var jiraSection: some View {
@@ -267,16 +271,17 @@ struct PopoverView: View {
                 Image(systemName: "ticket")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.muted)
-                Text("Active sprint")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.muted)
-                if let name = jiraStore.activeSprintName, !name.isEmpty {
-                    Text(name)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                Group {
+                    if let name = jiraStore.activeSprintName, !name.isEmpty {
+                        Text("Active sprint: \(name)")
+                    } else {
+                        Text("Active sprint")
+                    }
                 }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.primaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
                 Spacer(minLength: 4)
                 if jiraStore.isLoading {
                     ProgressView()
@@ -492,71 +497,128 @@ private struct PopoverSizeKey: PreferenceKey {
     }
 }
 
-private struct MeetingRow: View {
+/// Layout 7 Daily Agenda row: calendar-color rail + bubble spine + title card.
+private struct AgendaMeetingRow: View {
     let meeting: Meeting
+    var isFirst: Bool = false
+    var isLast: Bool = false
     var isHighlighted: Bool = false
     let onOpen: () -> Void
 
+    private var tint: Color { meeting.calendarTint.color }
+    private let rowHeight: CGFloat = 40
+
     var body: some View {
         Button(action: onOpen) {
-            HStack(spacing: 8) {
-                statusIcon
-                    .frame(width: 16, height: 16)
-
-                RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(meeting.calendarTint.color)
-                    .frame(width: 2.5, height: 14)
-                    .accessibilityHidden(true)
+            HStack(alignment: .center, spacing: 8) {
+                // Far-left calendar color bar (matches meeting tint).
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(tint)
+                    .frame(width: 4, height: rowHeight - 4)
+                    .shadow(color: tint.opacity(0.55), radius: 3, y: 0)
+                    .opacity(meeting.isPast && !isHighlighted ? 0.45 : 1)
 
                 Text(meeting.startTimeLabel)
-                    .font(.system(size: 12))
-                    .foregroundStyle(foreground)
-                    .monospacedDigit()
-                    .frame(width: 68, alignment: .leading)
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(timeForeground)
+                    .frame(width: 58, alignment: .trailing)
 
-                Text(meeting.title)
-                    .font(.system(size: 12, weight: (meeting.isHappening || isHighlighted) ? .semibold : .regular))
-                    .foregroundStyle(foreground)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                spineColumn
+                    .frame(width: 14, height: rowHeight)
 
-                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Text(meeting.title)
+                        .font(.system(size: 12, weight: (meeting.isHappening || isHighlighted) ? .semibold : .medium))
+                        .foregroundStyle(titleForeground)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer(minLength: 0)
+
+                    if meeting.zoomURL != nil {
+                        ZoomGlyph()
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: rowHeight - 4)
+                .background(
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                        .fill(cardFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                        .strokeBorder(cardStroke, lineWidth: isHighlighted ? 1.25 : 0.75)
+                )
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 3)
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isHighlighted ? meeting.calendarTint.color.opacity(0.42) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(isHighlighted ? meeting.calendarTint.color.opacity(0.85) : Color.clear, lineWidth: 1)
-            )
-            .opacity(meeting.isPast && !isHighlighted ? 0.45 : 1)
+            .opacity(meeting.isPast && !isHighlighted ? 0.55 : 1)
             .animation(.easeOut(duration: 0.12), value: isHighlighted)
         }
         .buttonStyle(.plain)
-        // Do not .disabled(no Zoom) — SwiftUI greys disabled rows and made upcoming
-        // non-Zoom meetings look "past". Click is a no-op without a link.
         .help(meeting.joinURL == nil ? "\(meeting.timeRangeLabel) · no join link" : "Open meeting · \(meeting.timeRangeLabel)")
     }
 
-    private var foreground: Color {
-        if isHighlighted { return .primary }
-        if meeting.isPast { return .secondary }
-        return .primary
+    private var spineColumn: some View {
+        GeometryReader { geo in
+            let midY = geo.size.height * 0.5
+            let rail = Color.primary.opacity(Theme.prefersDark ? 0.28 : 0.18)
+            ZStack {
+                // Neutral continuous rail; bubbles carry the meeting color.
+                if !isFirst {
+                    Rectangle()
+                        .fill(rail)
+                        .frame(width: 1.5, height: midY)
+                        .position(x: geo.size.width * 0.5, y: midY * 0.5)
+                }
+                if !isLast {
+                    Rectangle()
+                        .fill(rail)
+                        .frame(width: 1.5, height: geo.size.height - midY)
+                        .position(x: geo.size.width * 0.5, y: midY + (geo.size.height - midY) * 0.5)
+                }
+
+                Circle()
+                    .fill(Theme.palette.surface.opacity(0.95))
+                    .overlay(
+                        Circle()
+                            .strokeBorder(tint, lineWidth: 2)
+                    )
+                    .overlay(
+                        Circle()
+                            .fill(tint)
+                            .frame(width: 5, height: 5)
+                    )
+                    .frame(width: 11, height: 11)
+                    .shadow(color: tint.opacity(isHighlighted || meeting.isHappening ? 0.65 : 0.35), radius: 3)
+                    .position(x: geo.size.width * 0.5, y: midY)
+            }
+        }
     }
 
-    @ViewBuilder
-    private var statusIcon: some View {
-        if meeting.zoomURL != nil {
-            ZoomGlyph()
-        } else {
-            Circle()
-                .fill(Theme.timelineStroke)
-                .frame(width: 8, height: 8)
-        }
+    private var cardFill: Color {
+        if isHighlighted { return tint.opacity(0.38) }
+        if meeting.isHappening { return tint.opacity(0.28) }
+        return tint.opacity(0.16)
+    }
+
+    private var cardStroke: Color {
+        if isHighlighted { return tint.opacity(0.90) }
+        return tint.opacity(0.35)
+    }
+
+    private var timeForeground: Color {
+        if meeting.isPast && !isHighlighted { return Theme.muted }
+        return Theme.primaryText
+    }
+
+    private var titleForeground: Color {
+        if meeting.isPast && !isHighlighted { return Theme.muted }
+        return Theme.primaryText
     }
 }
 
