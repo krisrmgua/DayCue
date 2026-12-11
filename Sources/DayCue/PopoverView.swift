@@ -17,6 +17,8 @@ struct PopoverView: View {
     @State private var hoveredMeetingID: String?
     @State private var hoveredIssueKey: String?
     @State private var appearanceEpoch = 0
+    @State private var jiraSortColumn: JiraSortColumn = .key
+    @State private var jiraSortAscending = true
 
     @AppStorage(Prefs.Key.showTimeline) private var showTimeline = true
     @AppStorage(Prefs.Key.workdayStart) private var workdayStartHour = 9
@@ -25,6 +27,35 @@ struct PopoverView: View {
 
     private let maxListHeight: CGFloat = 420
     private let maxJiraListHeight: CGFloat = 220
+
+    private var sortedJiraIssues: [JiraIssue] {
+        let ascending = jiraSortAscending
+        return jiraStore.issues.sorted { a, b in
+            let cmp: ComparisonResult
+            switch jiraSortColumn {
+            case .key:
+                cmp = a.key.compare(b.key, options: [.numeric, .caseInsensitive])
+            case .status:
+                cmp = Self.statusSortKey(a).compare(Self.statusSortKey(b), options: .caseInsensitive)
+            case .summary:
+                cmp = a.summary.compare(b.summary, options: [.caseInsensitive, .diacriticInsensitive])
+            }
+            if cmp == .orderedSame {
+                return a.key < b.key
+            }
+            return ascending ? cmp == .orderedAscending : cmp == .orderedDescending
+        }
+    }
+
+    private static func statusSortKey(_ issue: JiraIssue) -> String {
+        let cat: String
+        switch issue.statusCategory {
+        case "indeterminate": cat = "1"
+        case "done": cat = "2"
+        default: cat = "0"
+        }
+        return "\(cat)\t\(issue.status)"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -269,8 +300,12 @@ struct PopoverView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
             } else {
+                jiraColumnHeaders
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 2)
+
                 let list = VStack(alignment: .leading, spacing: 0) {
-                    ForEach(jiraStore.issues) { issue in
+                    ForEach(sortedJiraIssues) { issue in
                         JiraIssueRow(
                             issue: issue,
                             isHighlighted: hoveredIssueKey == issue.key,
@@ -330,7 +365,7 @@ struct PopoverView: View {
                 }
                 .padding(.bottom, 4)
 
-                let estimated = CGFloat(jiraStore.issues.count) * 36 + 4
+                let estimated = CGFloat(sortedJiraIssues.count) * 36 + 4
                 if estimated > maxJiraListHeight {
                     ScrollView {
                         list
@@ -341,6 +376,47 @@ struct PopoverView: View {
                 }
             }
         }
+    }
+
+    private var jiraColumnHeaders: some View {
+        HStack(alignment: .center, spacing: JiraSprintColumns.spacing) {
+            HStack(spacing: JiraSprintColumns.spacing) {
+                jiraSortHeader("Key", column: .key)
+                    .frame(width: JiraSprintColumns.keyWidth, alignment: .leading)
+                jiraSortHeader("Status", column: .status)
+                    .frame(width: JiraSprintColumns.statusWidth, alignment: .leading)
+            }
+            .frame(width: JiraSprintColumns.metaWidth, alignment: .leading)
+
+            jiraSortHeader("Summary", column: .summary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func jiraSortHeader(_ title: String, column: JiraSortColumn) -> some View {
+        Button {
+            if jiraSortColumn == column {
+                jiraSortAscending.toggle()
+            } else {
+                jiraSortColumn = column
+                jiraSortAscending = true
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold))
+                if jiraSortColumn == column {
+                    Image(systemName: jiraSortAscending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                }
+            }
+            .foregroundStyle(Theme.muted)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(jiraSortColumn == column
+              ? (jiraSortAscending ? "Sorted ascending — click to reverse" : "Sorted descending — click to reverse")
+              : "Sort by \(title)")
     }
 
     private var footer: some View {
@@ -395,6 +471,17 @@ struct PopoverView: View {
         }()
         MeetingOpener.open(url, httpsFallback: https)
     }
+}
+
+private enum JiraSortColumn {
+    case key, status, summary
+}
+
+private enum JiraSprintColumns {
+    static let keyWidth: CGFloat = 92
+    static let statusWidth: CGFloat = 78
+    static let spacing: CGFloat = 6
+    static var metaWidth: CGFloat { keyWidth + spacing + statusWidth }
 }
 
 private struct PopoverSizeKey: PreferenceKey {
@@ -496,20 +583,16 @@ private struct JiraIssueRow: View {
         Theme.jiraStatusColor(status: issue.status, category: issue.statusCategory)
     }
 
-    /// Fixed columns so key / status / summary line up across rows.
-    private let keyColumnWidth: CGFloat = 92
-    private let statusColumnWidth: CGFloat = 78
-
     var body: some View {
         // Top: key | status | summary. Activity spans under key+status (room under the pill).
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .top, spacing: JiraSprintColumns.spacing) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .center, spacing: 6) {
+                HStack(alignment: .center, spacing: JiraSprintColumns.spacing) {
                     Text(issue.key)
                         .font(.system(size: 11, weight: .semibold).monospaced())
                         .foregroundStyle(Theme.jiraTicketKey)
                         .lineLimit(1)
-                        .frame(width: keyColumnWidth, alignment: .leading)
+                        .frame(width: JiraSprintColumns.keyWidth, alignment: .leading)
 
                     Text(issue.status)
                         .font(.system(size: 9, weight: .semibold))
@@ -521,7 +604,7 @@ private struct JiraIssueRow: View {
                                 .fill(statusColor.opacity(0.16))
                         )
                         .lineLimit(1)
-                        .frame(width: statusColumnWidth, alignment: .leading)
+                        .frame(width: JiraSprintColumns.statusWidth, alignment: .leading)
                 }
 
                 Text(issue.activityLine)
@@ -530,7 +613,7 @@ private struct JiraIssueRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .frame(width: keyColumnWidth + 6 + statusColumnWidth, alignment: .leading)
+            .frame(width: JiraSprintColumns.metaWidth, alignment: .leading)
 
             Text(issue.summary)
                 .font(.system(size: 11, weight: .regular))
