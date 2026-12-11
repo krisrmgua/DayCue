@@ -6,6 +6,7 @@ extension Notification.Name {
     static let dayCueCalendarsChanged = Notification.Name("dayCueCalendarsChanged")
     static let dayCueFloatingTimelineChanged = Notification.Name("dayCueFloatingTimelineChanged")
     static let dayCueJiraChanged = Notification.Name("dayCueJiraChanged")
+    static let dayCueAppearanceChanged = Notification.Name("dayCueAppearanceChanged")
 }
 
 enum MenuBarIconChoice: String, CaseIterable, Identifiable {

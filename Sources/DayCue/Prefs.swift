@@ -33,6 +33,7 @@ enum Prefs {
         static let jiraSiteURL = "jiraSiteURL"
         static let jiraAssignedToMeOnly = "jiraAssignedToMeOnly"
         static let jiraMaxIssues = "jiraMaxIssues"
+        static let appearance = "dayCueAppearance"
     }
 
     static func notifyAppearanceChanged() {
@@ -365,6 +366,21 @@ enum Prefs {
         set {
             defaults.set(max(3, min(30, newValue)), forKey: Key.jiraMaxIssues)
             NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+        }
+    }
+
+    /// Popover / floating UI visual theme. Missing or invalid → Native macOS.
+    static var appearance: DayCueAppearance {
+        get {
+            guard let raw = defaults.string(forKey: Key.appearance),
+                  let value = DayCueAppearance(rawValue: raw) else {
+                return .nativeMacOS
+            }
+            return value
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.appearance)
+            NotificationCenter.default.post(name: .dayCueAppearanceChanged, object: newValue)
         }
     }
 }

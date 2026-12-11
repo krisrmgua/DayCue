@@ -256,9 +256,16 @@ private struct FloatingTimelineCard: View {
         )
         .frame(width: Theme.floatingTimelineWidth)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.92))
+            ZStack {
+                if Theme.palette.usesMaterial {
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                        .fill(.regularMaterial)
+                }
+                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                    .fill(Theme.palette.surface.opacity(Theme.palette.surfaceTintOpacity))
+            }
         )
+        .preferredColorScheme(Theme.prefersDark ? .dark : .light)
         .overlay { inMeetingBorder }
         .onChange(of: hoveredMeetingID) { id in
             hoverBridge.meeting = id.flatMap { mid in meetings.first(where: { $0.id == mid }) }

@@ -34,11 +34,26 @@ struct PreferencesView: View {
     @State private var alertsByCalendar: [String: Bool] = [:]
     /// Bumps when a color override changes so ColorPicker / Reset refresh.
     @State private var colorRevision: Int = 0
+    @State private var appearance: DayCueAppearance = Prefs.appearance
 
     private let iconColumns = [GridItem(.adaptive(minimum: 72), spacing: 10)]
+    private let appearanceColumns = [GridItem(.adaptive(minimum: 108), spacing: 10)]
 
     var body: some View {
         Form {
+            Section {
+                LazyVGrid(columns: appearanceColumns, spacing: 10) {
+                    ForEach(DayCueAppearance.allCases) { choice in
+                        appearanceCell(choice)
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Popover appearance")
+            } footer: {
+                Text("Applies to the menu popover, floating day strip, and hover cards. Native macOS is the default.")
+            }
+
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     Toggle("White menu bar icon", isOn: $menuBarIconWhite)
@@ -406,11 +421,56 @@ struct PreferencesView: View {
             jiraSiteURL = Prefs.jiraSiteURL
             jiraAssignedToMeOnly = Prefs.jiraAssignedToMeOnly
             jiraMaxIssues = Prefs.jiraMaxIssues
+            appearance = Prefs.appearance
             syncCalendarToggles()
         }
         .onChange(of: store.calendars) { _ in
             syncCalendarToggles()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dayCueAppearanceChanged)) { _ in
+            appearance = Prefs.appearance
+        }
+    }
+
+    private func appearanceCell(_ choice: DayCueAppearance) -> some View {
+        let selected = appearance == choice
+        let colors = choice.previewColors
+        return Button {
+            appearance = choice
+            Prefs.appearance = choice
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(colors.surface)
+                        .frame(height: 52)
+                    HStack(spacing: 4) {
+                        Capsule().fill(colors.accent).frame(width: 22, height: 6)
+                        Capsule().fill(colors.secondary).frame(width: 14, height: 6)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(10)
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(
+                            selected ? Theme.accent : Color.primary.opacity(0.12),
+                            lineWidth: selected ? 2.5 : 1
+                        )
+                )
+
+                Text(choice.title)
+                    .font(.system(size: 10, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Theme.accent : Theme.muted)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 28, alignment: .top)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .help(choice.title)
     }
 
     private func calendarBinding(for id: String) -> Binding<Bool> {
