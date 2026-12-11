@@ -346,8 +346,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     || clicked === meetingWindow {
                     return event
                 }
-                // Status-change form is a floating panel — keep it usable.
-                if clicked.level == .floating, clicked.title.contains("→") {
+                // Status / comment forms are floating panels — keep them usable.
+                if clicked.level == .floating,
+                   clicked.title.contains("→")
+                    || clicked.title.localizedCaseInsensitiveContains("comment") {
                     return event
                 }
             }
