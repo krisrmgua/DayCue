@@ -254,6 +254,9 @@ private final class MenuTarget: NSObject {
 // MARK: - Comment / resolution form
 
 private final class TransitionFormPanel {
+    /// Keep the panel alive while the window is open (`weak self` in buttons otherwise no-ops).
+    private static var retained: TransitionFormPanel?
+
     private var window: NSWindow?
     private let issue: JiraIssue
     private let transition: JiraTransitionOption
@@ -267,6 +270,7 @@ private final class TransitionFormPanel {
 
     @MainActor
     func show() {
+        Self.retained = self
         let root = TransitionFormView(
             issueKey: issue.key,
             summary: issue.summary,
@@ -276,14 +280,13 @@ private final class TransitionFormPanel {
             requiresResolution: transition.requiresResolution,
             resolutions: transition.resolutions,
             onCancel: { [weak self] in
-                self?.window?.close()
-                self?.window = nil
+                self?.dismiss()
             },
             onSubmit: { [weak self] comment, resolutionId in
                 guard let self else { return }
-                self.window?.close()
-                self.window = nil
-                self.onSubmit(comment, resolutionId)
+                let submit = self.onSubmit
+                self.dismiss()
+                submit(comment, resolutionId)
             }
         )
         let hosting = NSHostingController(rootView: root)
@@ -301,6 +304,15 @@ private final class TransitionFormPanel {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.window = window
+    }
+
+    @MainActor
+    private func dismiss() {
+        window?.close()
+        window = nil
+        if Self.retained === self {
+            Self.retained = nil
+        }
     }
 }
 
@@ -396,6 +408,9 @@ private struct TransitionFormView: View {
 // MARK: - Standalone comment form
 
 private final class CommentFormPanel {
+    /// Keep the panel alive while the window is open (`weak self` in buttons otherwise no-ops).
+    private static var retained: CommentFormPanel?
+
     private var window: NSWindow?
     private let issue: JiraIssue
     private let onSubmit: (String) -> Void
@@ -407,18 +422,18 @@ private final class CommentFormPanel {
 
     @MainActor
     func show() {
+        Self.retained = self
         let root = CommentFormView(
             issueKey: issue.key,
             summary: issue.summary,
             onCancel: { [weak self] in
-                self?.window?.close()
-                self?.window = nil
+                self?.dismiss()
             },
             onSubmit: { [weak self] body in
                 guard let self else { return }
-                self.window?.close()
-                self.window = nil
-                self.onSubmit(body)
+                let submit = self.onSubmit
+                self.dismiss()
+                submit(body)
             }
         )
         let hosting = NSHostingController(rootView: root)
@@ -436,6 +451,15 @@ private final class CommentFormPanel {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.window = window
+    }
+
+    @MainActor
+    private func dismiss() {
+        window?.close()
+        window = nil
+        if Self.retained === self {
+            Self.retained = nil
+        }
     }
 }
 
