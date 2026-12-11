@@ -501,38 +501,44 @@ private struct JiraIssueRow: View {
     private let statusColumnWidth: CGFloat = 78
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .center, spacing: 6) {
-                Text(issue.key)
-                    .font(.system(size: 11, weight: .semibold).monospaced())
-                    .foregroundStyle(Theme.jiraTicketKey)
-                    .lineLimit(1)
-                    .frame(width: keyColumnWidth, alignment: .leading)
+        // Top: key | status | summary. Activity spans under key+status (room under the pill).
+        HStack(alignment: .top, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 6) {
+                    Text(issue.key)
+                        .font(.system(size: 11, weight: .semibold).monospaced())
+                        .foregroundStyle(Theme.jiraTicketKey)
+                        .lineLimit(1)
+                        .frame(width: keyColumnWidth, alignment: .leading)
 
-                Text(issue.status)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(statusColor)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(statusColor.opacity(0.16))
-                    )
-                    .lineLimit(1)
-                    .frame(width: statusColumnWidth, alignment: .leading)
+                    Text(issue.status)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(statusColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(statusColor.opacity(0.16))
+                        )
+                        .lineLimit(1)
+                        .frame(width: statusColumnWidth, alignment: .leading)
+                }
 
-                Text(issue.summary)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(.primary)
+                Text(issue.activityLine)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.muted)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(issue.activityLine)
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.muted)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: keyColumnWidth + 6 + statusColumnWidth, alignment: .leading)
+
+            Text(issue.summary)
+                .font(.system(size: 11, weight: .regular))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
