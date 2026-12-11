@@ -51,12 +51,10 @@ struct PopoverView: View {
         .frame(width: Theme.popoverWidth)
         .fixedSize(horizontal: true, vertical: true)
         .background {
-            ZStack {
-                Rectangle().fill(.regularMaterial)
-                Rectangle().fill(Color(nsColor: .windowBackgroundColor).opacity(0.88))
-            }
-            .ignoresSafeArea()
+            Theme.chromeBackground()
         }
+        .preferredColorScheme(Theme.prefersDark ? .dark : .light)
+        .id("appearance-\(Prefs.appearance.rawValue)-\(appearanceEpoch)")
         .background(
             GeometryReader { geo in
                 Color.clear.preference(key: PopoverSizeKey.self, value: geo.size)
@@ -75,6 +73,9 @@ struct PopoverView: View {
             menuBarIconWhite = Prefs.menuBarIconWhite
         }
         .onReceive(NotificationCenter.default.publisher(for: .dayCueCalendarsChanged)) { _ in
+            appearanceEpoch &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dayCueAppearanceChanged)) { _ in
             appearanceEpoch &+= 1
         }
     }
@@ -545,7 +546,7 @@ private struct JiraIssueRow: View {
         .contentShape(Rectangle())
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isHighlighted ? Theme.accent.opacity(0.14) : Color.clear)
+                .fill(isHighlighted ? Theme.hoverFill : Color.clear)
         )
         .onTapGesture(perform: onOpen)
         .contextMenu {

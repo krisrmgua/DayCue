@@ -99,29 +99,31 @@ struct SpeechBubbleBackground: View {
     let placement: TooltipPlacement
     let caretFraction: CGFloat
 
-    private var fill: some ShapeStyle {
-        Color(nsColor: .windowBackgroundColor).opacity(0.94)
+    private var fill: Color {
+        let p = Theme.palette
+        return p.surface.opacity(min(0.96, p.surfaceTintOpacity + 0.06))
     }
 
     var body: some View {
         let body = BubbleBodyShape(placement: placement)
         let caret = BubbleCaretShape(placement: placement, caretFraction: caretFraction, closed: true)
         let caretEdges = BubbleCaretShape(placement: placement, caretFraction: caretFraction, closed: false)
+        let p = Theme.palette
         ZStack {
-            body
-                .fill(.regularMaterial)
-            body
-                .fill(fill)
-            caret
-                .fill(fill)
+            if p.usesMaterial {
+                body.fill(.regularMaterial)
+            }
+            body.fill(fill)
+            caret.fill(fill)
             caretEdges
-                .stroke(Color.primary.opacity(0.55), lineWidth: 1.2)
+                .stroke(p.panelBorder.opacity(1.2), lineWidth: 1.2)
             caretEdges
-                .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
+                .stroke(Color.white.opacity(p.prefersDark ? 0.22 : 0.55), lineWidth: 0.6)
             body
-                .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
-                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                .strokeBorder(p.panelBorder, lineWidth: 1)
+                .shadow(color: .black.opacity(p.prefersDark ? 0.22 : 0.12), radius: 10, y: 4)
         }
+        .preferredColorScheme(p.prefersDark ? .dark : .light)
     }
 }
 
