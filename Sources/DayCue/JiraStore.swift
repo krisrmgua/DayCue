@@ -290,6 +290,35 @@ final class JiraStore: ObservableObject {
         await refresh()
     }
 
+    /// POST a plain-text comment on the issue (ADF paragraph).
+    func addComment(issueKey: String, body: String) async throws {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw JiraError.message("Comment is empty.")
+        }
+        let (email, site, token) = try Self.credentials()
+        let auth = Self.basicAuthHeader(email: email, token: token)
+        let url = site.appendingPathComponent("rest/api/3/issue/\(issueKey)/comment")
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(auth, forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let payload: [String: Any] = [
+            "body": Self.adfDocument(trimmed)
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw JiraError.message("No HTTP response from Jira.")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw JiraError.message(Self.humanizeTransitionError(data: data, status: http.statusCode))
+        }
+        await refreshComments(for: issueKey)
+        await refresh()
+    }
+
     /// Pull Jira `errorMessages` into a short, actionable string.
     private static func humanizeTransitionError(data: Data, status: Int) -> String {
         if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {

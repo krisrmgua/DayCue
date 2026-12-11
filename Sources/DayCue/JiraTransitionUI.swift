@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Right-click status changer for sprint tickets.
+/// Right-click actions for sprint tickets (status + comment).
 enum JiraTransitionUI {
     @MainActor
     static func presentMenu(
@@ -14,27 +14,40 @@ enum JiraTransitionUI {
         let mouse = NSEvent.mouseLocation
 
         Task { @MainActor in
-            do {
-                let transitions = try await store.transitions(for: issue.key)
-                guard !transitions.isEmpty else {
-                    releasePopover?()
-                    presentAlert(title: issue.key, message: "No status transitions available.")
-                    return
-                }
+            // Open + Add comment always; status list is best-effort.
+            let transitions = (try? await store.transitions(for: issue.key)) ?? []
 
-                let menu = NSMenu()
-                menu.autoenablesItems = false
+            let menu = NSMenu()
+            menu.autoenablesItems = false
 
-                let openItem = NSMenuItem(
-                    title: "Open \(issue.key) in Jira",
-                    action: #selector(MenuTarget.openURL(_:)),
-                    keyEquivalent: ""
-                )
-                openItem.target = MenuTarget.shared
-                openItem.representedObject = issue.browseURL
-                menu.addItem(openItem)
-                menu.addItem(.separator())
+            let openItem = NSMenuItem(
+                title: "Open \(issue.key) in Jira",
+                action: #selector(MenuTarget.openURL(_:)),
+                keyEquivalent: ""
+            )
+            openItem.target = MenuTarget.shared
+            openItem.representedObject = issue.browseURL
+            menu.addItem(openItem)
 
+            let commentItem = NSMenuItem(
+                title: "Add comment…",
+                action: #selector(MenuTarget.pickComment(_:)),
+                keyEquivalent: ""
+            )
+            commentItem.target = MenuTarget.shared
+            commentItem.representedObject = CommentPick(
+                issue: issue,
+                store: store,
+                releasePopover: releasePopover
+            )
+            menu.addItem(commentItem)
+            menu.addItem(.separator())
+
+            if transitions.isEmpty {
+                let none = NSMenuItem(title: "No status transitions", action: nil, keyEquivalent: "")
+                none.isEnabled = false
+                menu.addItem(none)
+            } else {
                 let header = NSMenuItem(title: "Set status", action: nil, keyEquivalent: "")
                 header.isEnabled = false
                 menu.addItem(header)
@@ -60,17 +73,39 @@ enum JiraTransitionUI {
                     )
                     realAdd(menu, item)
                 }
+            }
 
-                menu.popUp(positioning: nil, at: mouse, in: nil)
-                // If the user dismisses without choosing, release shortly after.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    releasePopover?()
-                }
-            } catch {
+            menu.popUp(positioning: nil, at: mouse, in: nil)
+            // If the user dismisses without choosing, release shortly after.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 releasePopover?()
-                presentAlert(title: "Status change", message: error.localizedDescription)
             }
         }
+    }
+
+    @MainActor
+    static func presentCommentForm(
+        for issue: JiraIssue,
+        store: JiraStore,
+        releasePopover: (() -> Void)?
+    ) {
+        releasePopover?()
+        let panel = CommentFormPanel(issue: issue) { body in
+            Task {
+                do {
+                    try await store.addComment(issueKey: issue.key, body: body)
+                } catch {
+                    await MainActor.run {
+                        presentAlert(
+                            title: issue.key,
+                            message: error.localizedDescription,
+                            openURL: issue.browseURL
+                        )
+                    }
+                }
+            }
+        }
+        panel.show()
     }
 
     private static func realAdd(_ menu: NSMenu, _ item: NSMenuItem) {
@@ -181,6 +216,12 @@ private struct TransitionPick {
     let releasePopover: (() -> Void)?
 }
 
+private struct CommentPick {
+    let issue: JiraIssue
+    let store: JiraStore
+    let releasePopover: (() -> Void)?
+}
+
 @MainActor
 private final class MenuTarget: NSObject {
     static let shared = MenuTarget()
@@ -195,6 +236,15 @@ private final class MenuTarget: NSObject {
         JiraTransitionUI.runTransition(
             issue: pick.issue,
             transition: pick.transition,
+            store: pick.store,
+            releasePopover: pick.releasePopover
+        )
+    }
+
+    @objc func pickComment(_ sender: NSMenuItem) {
+        guard let pick = sender.representedObject as? CommentPick else { return }
+        JiraTransitionUI.presentCommentForm(
+            for: pick.issue,
             store: pick.store,
             releasePopover: pick.releasePopover
         )
@@ -340,5 +390,96 @@ private struct TransitionFormView: View {
             }
         }
         return resolutions.first?.id
+    }
+}
+
+// MARK: - Standalone comment form
+
+private final class CommentFormPanel {
+    private var window: NSWindow?
+    private let issue: JiraIssue
+    private let onSubmit: (String) -> Void
+
+    init(issue: JiraIssue, onSubmit: @escaping (String) -> Void) {
+        self.issue = issue
+        self.onSubmit = onSubmit
+    }
+
+    @MainActor
+    func show() {
+        let root = CommentFormView(
+            issueKey: issue.key,
+            summary: issue.summary,
+            onCancel: { [weak self] in
+                self?.window?.close()
+                self?.window = nil
+            },
+            onSubmit: { [weak self] body in
+                guard let self else { return }
+                self.window?.close()
+                self.window = nil
+                self.onSubmit(body)
+            }
+        )
+        let hosting = NSHostingController(rootView: root)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 240),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "\(issue.key) · comment"
+        window.contentViewController = hosting
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.level = .floating
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.window = window
+    }
+}
+
+private struct CommentFormView: View {
+    let issueKey: String
+    let summary: String
+    let onCancel: () -> Void
+    let onSubmit: (String) -> Void
+
+    @State private var comment = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(summary)
+                .font(.system(size: 12, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Comment on \(issueKey)")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+
+            TextEditor(text: $comment)
+                .font(.system(size: 12))
+                .frame(minHeight: 110)
+                .focused($focused)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                )
+
+            HStack {
+                Spacer()
+                Button("Cancel", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Button("Add comment") {
+                    onSubmit(comment.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(16)
+        .frame(width: 420)
+        .onAppear { focused = true }
     }
 }

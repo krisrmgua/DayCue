@@ -277,8 +277,19 @@ struct PopoverView: View {
                             onOpen: {
                                 NSWorkspace.shared.open(issue.browseURL)
                             },
+                            onAddComment: {
+                                jiraHoverBridge.clear()
+                                meetingHoverBridge.clear()
+                                onHoldPopover?()
+                                JiraTransitionUI.presentCommentForm(
+                                    for: issue,
+                                    store: jiraStore,
+                                    releasePopover: onReleasePopover
+                                )
+                            },
                             onChangeStatus: {
                                 jiraHoverBridge.clear()
+                                meetingHoverBridge.clear()
                                 JiraTransitionUI.presentMenu(
                                     for: issue,
                                     store: jiraStore,
@@ -478,19 +489,25 @@ private struct JiraIssueRow: View {
     let issue: JiraIssue
     var isHighlighted: Bool = false
     let onOpen: () -> Void
+    let onAddComment: () -> Void
     let onChangeStatus: () -> Void
 
     private var statusColor: Color {
         Theme.jiraStatusColor(status: issue.status, category: issue.statusCategory)
     }
 
+    /// Fixed columns so key / status / summary line up across rows.
+    private let keyColumnWidth: CGFloat = 92
+    private let statusColumnWidth: CGFloat = 78
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
                 Text(issue.key)
                     .font(.system(size: 11, weight: .semibold).monospaced())
                     .foregroundStyle(Theme.jiraTicketKey)
-                    .layoutPriority(2)
+                    .lineLimit(1)
+                    .frame(width: keyColumnWidth, alignment: .leading)
 
                 Text(issue.status)
                     .font(.system(size: 9, weight: .semibold))
@@ -502,21 +519,20 @@ private struct JiraIssueRow: View {
                             .fill(statusColor.opacity(0.16))
                     )
                     .lineLimit(1)
-                    .layoutPriority(1)
+                    .frame(width: statusColumnWidth, alignment: .leading)
 
                 Text(issue.summary)
                     .font(.system(size: 11, weight: .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .layoutPriority(0)
-
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             Text(issue.activityLine)
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.muted)
                 .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
@@ -528,6 +544,7 @@ private struct JiraIssueRow: View {
         .onTapGesture(perform: onOpen)
         .contextMenu {
             Button("Open in Jira", action: onOpen)
+            Button("Add comment…", action: onAddComment)
             Divider()
             Button("Change status…", action: onChangeStatus)
         }
