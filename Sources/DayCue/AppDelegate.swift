@@ -128,18 +128,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Opens the menu + tooltips, dumps PNGs into docs/screenshots (or --capture-docs path), then quits.
     private func runDocsCapture() {
         Task { @MainActor in
+            // Snapshot real Jira prefs — capture uses placeholders only.
+            let savedJiraEnabled = Prefs.jiraEnabled
+            let savedJiraEmail = Prefs.jiraAccountEmail
+            let savedJiraSite = Prefs.jiraSiteURL
+            Prefs.jiraEnabled = true
+            Prefs.jiraAccountEmail = "you@example.com"
+            Prefs.jiraSiteURL = "https://your-site.atlassian.net"
+            Prefs.appearance = .nativeMacOS
+
             await store.resetViewedDayToToday()
             await store.refresh()
-            await jiraStore.refresh()
+            // Skip live Jira — seed fake sprint below.
 
             guard let button = statusItem.button else {
+                Prefs.jiraEnabled = savedJiraEnabled
+                Prefs.jiraAccountEmail = savedJiraEmail
+                Prefs.jiraSiteURL = savedJiraSite
                 print("docs-capture: no status item")
                 NSApp.terminate(nil)
                 return
             }
-
-            // Preferences shot should show the default theme selected.
-            Prefs.appearance = .nativeMacOS
 
             popover.behavior = .applicationDefined
             popover.animates = false
@@ -147,19 +156,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             }
             hardenPopoverBackground()
-            // Seed after show; CalendarStore locks so refresh / reset cannot wipe samples.
+            // Seed after show; stores lock so refresh / reset cannot wipe samples.
             store.replaceViewedMeetingsForDocs(docsAgendaMeetings())
+            jiraStore.replaceSprintForDocs(issues: docsSprintIssues(), sprintName: "Demo Sprint 12")
             // Let SwiftUI settle on content size / Jira list.
             try? await Task.sleep(nanoseconds: 900_000_000)
 
             let popoverWindow = popover.contentViewController?.view.window
             _ = DocsCapture.saveWindow(popoverWindow, name: "popover")
 
-            // Meeting tooltip — use a real event when present, else a docs stand-in.
+            // Meeting tooltip — pick the Zoom sample row.
             if let popoverWindow {
                 jiraTooltip.hide()
-                let meeting = store.viewedMeetings.first(where: { $0.notes != nil || $0.location != nil })
-                    ?? store.viewedMeetings.first(where: { !$0.isPast })
+                let meeting = store.viewedMeetings.first(where: { $0.joinURL != nil })
                     ?? store.viewedMeetings.first
                     ?? docsSampleMeeting()
                 // Aim at the second agenda row (below day strip / header).
@@ -171,8 +180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 _ = DocsCapture.saveWindow(meetingTooltip.panelWindow, name: "meeting-tooltip")
             }
 
-            // Jira tooltip with description expanded for a richer README shot.
-            if let issue = jiraStore.issues.first,
+            // Jira tooltip from the seeded DEMO ticket (not live data).
+            if let issue = jiraStore.issues.first(where: { !$0.descriptionText.isEmpty })
+                ?? jiraStore.issues.first,
                let popoverWindow {
                 meetingTooltip.hide()
                 let row = docsFakeRowRect(in: popoverWindow, fromTop: popoverWindow.frame.height - 100, height: 40)
@@ -193,11 +203,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 prefs.center()
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 _ = DocsCapture.saveWindow(prefs, name: "preferences")
-                // Scroll to the Jira prefs block for a second shot.
+                // Scroll to the Jira prefs block for a second shot (placeholder account only).
                 docsScrollPreferencesToBottom(prefs)
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 _ = DocsCapture.saveWindow(prefs, name: "preferences-jira")
             }
+
+            Prefs.jiraEnabled = savedJiraEnabled
+            Prefs.jiraAccountEmail = savedJiraEmail
+            Prefs.jiraSiteURL = savedJiraSite
 
             print("docs-capture: done → \(DocsCapture.outputDirectory.path)")
             NSApp.terminate(nil)
@@ -205,23 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func docsSampleMeeting() -> Meeting {
-        docsAgendaMeetings().first ?? {
-            let start = Calendar.current.date(bySettingHour: 10, minute: 30, second: 0, of: Date()) ?? Date()
-            let end = start.addingTimeInterval(1800)
-            return Meeting(
-                id: "docs-sample",
-                title: "Sprint Planning",
-                start: start,
-                end: end,
-                calendarID: "docs",
-                calendarName: "Work",
-                calendarTint: CalendarTint(red: 0.20, green: 0.55, blue: 0.95),
-                joinURL: URL(string: "https://zoom.us/j/123456789"),
-                isAllDay: false,
-                location: "Zoom · Building A",
-                notes: "Agenda\n• Review sprint goals\n• Point remaining stories\n• Call out blockers"
-            )
-        }()
+        docsAgendaMeetings().first(where: { $0.joinURL != nil }) ?? docsAgendaMeetings()[0]
     }
 
     /// Multi-tint sample agenda for README screenshots (blue + green calendars).
@@ -259,19 +257,124 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             )
         }
         return [
-            make(id: "docs-busy", hour: 8, minute: 0, duration: 1800, title: "BUSY",
+            make(id: "docs-focus", hour: 9, minute: 0, duration: 1800, title: "Focus block",
                  tint: work, calendarID: "docs-work", calendarName: "Work"),
-            make(id: "docs-zoom", hour: 8, minute: 30, duration: 1800, title: "ZcC Attack!!!!",
+            make(id: "docs-standup", hour: 9, minute: 30, duration: 1800, title: "Team standup",
                  tint: work, calendarID: "docs-work", calendarName: "Work",
-                 join: "https://zoom.us/j/123456789",
+                 join: "https://zoom.us/j/5551234567",
                  location: "Zoom",
-                 notes: "Standup notes"),
-            make(id: "docs-shannon", hour: 9, minute: 30, duration: 3600, title: "Shannon Appt",
+                 notes: "Quick sync\n• Wins\n• Blockers\n• Plan for today"),
+            make(id: "docs-design", hour: 11, minute: 0, duration: 3600, title: "Design review",
+                 tint: work, calendarID: "docs-work", calendarName: "Work",
+                 location: "Conference Room B",
+                 notes: "Walk through the new menu layout"),
+            make(id: "docs-lunch", hour: 12, minute: 30, duration: 2700, title: "Lunch",
                  tint: personal, calendarID: "docs-personal", calendarName: "Personal"),
-            make(id: "docs-kris", hour: 12, minute: 45, duration: 2700, title: "KRIS - DR APP",
+            make(id: "docs-errand", hour: 15, minute: 0, duration: 2700, title: "Errands",
                  tint: personal, calendarID: "docs-personal", calendarName: "Personal",
-                 location: "Clinic",
-                 notes: "Bring insurance card"),
+                 location: "Downtown",
+                 notes: "Pick up package"),
+        ]
+    }
+
+    /// Placeholder sprint tickets for README screenshots — never live Jira data.
+    private func docsSprintIssues() -> [JiraIssue] {
+        let site = URL(string: "https://your-site.atlassian.net")!
+        let now = Date()
+        func issue(
+            key: String,
+            summary: String,
+            status: String,
+            category: String,
+            type: String = "Task",
+            points: Double? = nil,
+            due: String? = nil,
+            activity: String = "",
+            description: String = "",
+            comments: [JiraCommentPreview] = [],
+            updatedDaysAgo: Int = 1
+        ) -> JiraIssue {
+            let updated = Calendar.current.date(byAdding: .day, value: -updatedDaysAgo, to: now) ?? now
+            return JiraIssue(
+                key: key,
+                summary: summary,
+                status: status,
+                statusCategory: category,
+                issueType: type,
+                updated: updated,
+                activityLine: activity,
+                recentComments: comments,
+                descriptionText: description,
+                storyPoints: points,
+                dueDate: due,
+                parentKey: nil,
+                browseURL: site.appendingPathComponent("browse/\(key)")
+            )
+        }
+        let stamp: (Int) -> String = { daysAgo in
+            let d = Calendar.current.date(byAdding: .day, value: -daysAgo, to: now) ?? now
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "M/d/yy"
+            return f.string(from: d)
+        }
+        return [
+            issue(
+                key: "DEMO-101",
+                summary: "Ship the daily agenda spine with calendar-colored bubbles",
+                status: "In Progress",
+                category: "indeterminate",
+                points: 5,
+                due: "2026-12-15",
+                activity: "\(stamp(0)) · 1 new comment",
+                description: "Replace the plain meeting list with a vertical time spine. Each row should tint from the Calendar color and keep Zoom affordances.",
+                comments: [
+                    JiraCommentPreview(
+                        id: "c1",
+                        author: "Alex",
+                        body: "Looks good in the mock — ship it.",
+                        created: now.addingTimeInterval(-3600)
+                    )
+                ],
+                updatedDaysAgo: 0
+            ),
+            issue(
+                key: "DEMO-102",
+                summary: "Add selectable popover appearance themes",
+                status: "In Progress",
+                category: "indeterminate",
+                points: 3,
+                due: "2026-12-12",
+                activity: stamp(1),
+                description: "Eight themes including Native macOS default. Apply to menu, floating strip, and hover cards."
+            ),
+            issue(
+                key: "DEMO-103",
+                summary: "Sortable Key / Status / Summary headers on the sprint list",
+                status: "Backlog",
+                category: "new",
+                points: 2,
+                activity: stamp(2),
+                description: "Click a column header to sort ascending; click again to flip."
+            ),
+            issue(
+                key: "DEMO-104",
+                summary: "Expand location and notes in the meeting hover card",
+                status: "Backlog",
+                category: "new",
+                points: 1,
+                activity: stamp(3)
+            ),
+            issue(
+                key: "DEMO-105",
+                summary: "Docs capture should seed fake meetings and tickets",
+                status: "Done",
+                category: "done",
+                type: "Story",
+                points: 2,
+                activity: stamp(4),
+                updatedDaysAgo: 4
+            ),
         ]
     }
 
