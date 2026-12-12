@@ -196,16 +196,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             jiraTooltip.hide()
             popover.performClose(nil)
 
-            preferences.show(store: store, jiraStore: jiraStore)
+            preferences.show(store: store, jiraStore: jiraStore, pane: .appearance)
             try? await Task.sleep(nanoseconds: 500_000_000)
             if let prefs = NSApp.windows.first(where: { $0.title == "DayCue Preferences" }) {
-                prefs.setContentSize(NSSize(width: 520, height: 780))
+                prefs.setContentSize(NSSize(width: 760, height: 580))
                 prefs.center()
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 _ = DocsCapture.saveWindow(prefs, name: "preferences")
-                // Scroll to the Jira prefs block for a second shot (placeholder account only).
-                docsScrollPreferencesToBottom(prefs)
-                try? await Task.sleep(nanoseconds: 350_000_000)
+                // Switch sidebar to Jira for a second shot (placeholder account only).
+                NotificationCenter.default.post(
+                    name: .dayCueSelectPreferencesPane,
+                    object: PreferencesPane.jira.rawValue
+                )
+                try? await Task.sleep(nanoseconds: 400_000_000)
                 _ = DocsCapture.saveWindow(prefs, name: "preferences-jira")
             }
 
@@ -383,20 +386,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let frame = popoverWindow.frame
         let y = frame.maxY - fromTop - height
         return NSRect(x: frame.minX + 8, y: y, width: max(40, frame.width - 16), height: height)
-    }
-
-    private func docsScrollPreferencesToBottom(_ window: NSWindow) {
-        var stack: [NSView] = [window.contentView].compactMap { $0 }
-        while let view = stack.popLast() {
-            if let scroll = view as? NSScrollView {
-                let doc = scroll.documentView
-                let maxY = max(0, (doc?.bounds.height ?? 0) - scroll.contentView.bounds.height)
-                scroll.contentView.scroll(to: NSPoint(x: 0, y: maxY))
-                scroll.reflectScrolledClipView(scroll.contentView)
-                return
-            }
-            stack.append(contentsOf: view.subviews)
-        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

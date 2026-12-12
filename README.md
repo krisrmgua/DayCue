@@ -88,7 +88,7 @@ Regenerate README screenshots (writes into `docs/screenshots/`, then quits):
 
 ## Preferences
 
-Open **Preferences** from the menu footer or right-click the menubar icon.
+Open **Preferences** from the menu footer or right-click the menubar icon. Settings use a sidebar (Appearance, Meetings, Day strip, Calendars, Jira, General).
 
 | Setting | Default |
 | --- | --- |
