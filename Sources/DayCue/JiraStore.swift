@@ -75,6 +75,8 @@ final class JiraStore: ObservableObject {
     private var refreshTimer: Timer?
     private static var cachedSprintFieldId: String?
     private static var cachedStoryPointsFieldId: String?
+    /// When set, live refresh must not overwrite docs sample issues.
+    private var docsCaptureIssuesLocked = false
 
     func start() {
         Task { await refresh() }
@@ -91,6 +93,10 @@ final class JiraStore: ObservableObject {
     }
 
     func refresh() async {
+        if await MainActor.run(body: { self.docsCaptureIssuesLocked }) {
+            return
+        }
+
         guard Prefs.jiraEnabled else {
             await MainActor.run {
                 self.issues = []
@@ -107,6 +113,10 @@ final class JiraStore: ObservableObject {
         do {
             let result = try await Self.fetchSprintIssues()
             await MainActor.run {
+                guard !self.docsCaptureIssuesLocked else {
+                    self.isLoading = false
+                    return
+                }
                 self.issues = result.issues
                 self.activeSprintName = result.sprintName
                 self.lastRefresh = Date()
@@ -116,11 +126,28 @@ final class JiraStore: ObservableObject {
             }
         } catch {
             await MainActor.run {
+                guard !self.docsCaptureIssuesLocked else {
+                    self.isLoading = false
+                    return
+                }
                 self.lastError = error.localizedDescription
                 self.connectionStatus = nil
                 self.isLoading = false
             }
         }
+    }
+
+    /// Docs capture only — replace the sprint list with sample tickets (no live Jira).
+    @MainActor
+    func replaceSprintForDocs(issues: [JiraIssue], sprintName: String) {
+        docsCaptureIssuesLocked = true
+        self.issues = issues
+        activeSprintName = sprintName
+        lastError = nil
+        connectionStatus = "Connected · \(issues.count) issue\(issues.count == 1 ? "" : "s")"
+        isLoading = false
+        lastRefresh = Date()
+        objectWillChange.send()
     }
 
     func testConnection() async -> String {
