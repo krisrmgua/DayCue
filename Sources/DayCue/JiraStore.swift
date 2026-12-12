@@ -66,7 +66,8 @@ struct JiraResolutionOption: Identifiable, Equatable {
 
 final class JiraStore: ObservableObject {
     @Published private(set) var issues: [JiraIssue] = []
-    @Published private(set) var activeSprintName: String?
+    /// Section header in the menu (“Active sprint: …”, “Assigned to me”, …).
+    @Published private(set) var listTitle: String?
     @Published private(set) var lastRefresh: Date?
     @Published private(set) var lastError: String?
     @Published private(set) var isLoading = false
@@ -100,7 +101,7 @@ final class JiraStore: ObservableObject {
         guard Prefs.jiraEnabled else {
             await MainActor.run {
                 self.issues = []
-                self.activeSprintName = nil
+                self.listTitle = nil
                 self.lastError = nil
                 self.connectionStatus = nil
                 self.isLoading = false
@@ -111,14 +112,14 @@ final class JiraStore: ObservableObject {
         await MainActor.run { self.isLoading = true }
 
         do {
-            let result = try await Self.fetchSprintIssues()
+            let result = try await Self.fetchIssues()
             await MainActor.run {
                 guard !self.docsCaptureIssuesLocked else {
                     self.isLoading = false
                     return
                 }
                 self.issues = result.issues
-                self.activeSprintName = result.sprintName
+                self.listTitle = result.listTitle
                 self.lastRefresh = Date()
                 self.lastError = nil
                 self.connectionStatus = "Connected · \(result.issues.count) issue\(result.issues.count == 1 ? "" : "s")"
@@ -137,12 +138,12 @@ final class JiraStore: ObservableObject {
         }
     }
 
-    /// Docs capture only — replace the sprint list with sample tickets (no live Jira).
+    /// Docs capture only — replace the ticket list with sample tickets (no live Jira).
     @MainActor
     func replaceSprintForDocs(issues: [JiraIssue], sprintName: String) {
         docsCaptureIssuesLocked = true
         self.issues = issues
-        activeSprintName = sprintName
+        listTitle = "Active sprint: \(sprintName)"
         lastError = nil
         connectionStatus = "Connected · \(issues.count) issue\(issues.count == 1 ? "" : "s")"
         isLoading = false
@@ -407,18 +408,57 @@ final class JiraStore: ObservableObject {
         ]
     }
 
-    private static func fetchSprintIssues() async throws -> (issues: [JiraIssue], sprintName: String?) {
+    private static func buildJQL(source: JiraTicketSource) throws -> String {
+        switch source {
+        case .activeSprint:
+            if Prefs.jiraAssignedToMeOnly {
+                return "assignee = currentUser() AND sprint in openSprints() ORDER BY updated DESC"
+            }
+            return "sprint in openSprints() ORDER BY updated DESC"
+        case .assignedToMe:
+            return "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
+        case .inProgress:
+            return "assignee = currentUser() AND statusCategory = \"In Progress\" ORDER BY updated DESC"
+        case .watching:
+            return "watcher = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
+        case .customJQL:
+            let q = Prefs.jiraCustomJQL.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !q.isEmpty else {
+                throw JiraError.message("Set a JQL query in Preferences.")
+            }
+            return q
+        }
+    }
+
+    private static func listTitle(for source: JiraTicketSource, sprintName: String?) -> String {
+        switch source {
+        case .activeSprint:
+            if let sprintName, !sprintName.isEmpty {
+                return "Active sprint: \(sprintName)"
+            }
+            return source.listTitle
+        case .customJQL:
+            let q = Prefs.jiraCustomJQL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if q.isEmpty { return source.listTitle }
+            let compact = q.replacingOccurrences(of: "\n", with: " ")
+            if compact.count <= 42 { return compact }
+            return String(compact.prefix(41)) + "…"
+        default:
+            return source.listTitle
+        }
+    }
+
+    private static func fetchIssues() async throws -> (issues: [JiraIssue], listTitle: String) {
+        let source = Prefs.jiraTicketSource
+        let jql = try buildJQL(source: source)
+
         let (email, site, token) = try credentials()
         let auth = basicAuthHeader(email: email, token: token)
-        let sprintFieldId = try await resolveSprintFieldId(site: site, auth: auth)
+        let needsSprintField = source == .activeSprint
+        let sprintFieldId = needsSprintField
+            ? try await resolveSprintFieldId(site: site, auth: auth)
+            : nil
         let storyPointsFieldId = try await resolveStoryPointsFieldId(site: site, auth: auth)
-
-        let jql: String
-        if Prefs.jiraAssignedToMeOnly {
-            jql = "assignee = currentUser() AND sprint in openSprints() ORDER BY updated DESC"
-        } else {
-            jql = "sprint in openSprints() ORDER BY updated DESC"
-        }
 
         var fields = ["summary", "status", "updated", "issuetype", "comment", "description", "duedate", "parent"]
         if let sprintFieldId {
@@ -434,11 +474,14 @@ final class JiraStore: ObservableObject {
         req.setValue(auth, forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // Pull extra rows so we can drop leftovers from older still-open sprints
-        // (e.g. Sprint 70 lingering while Sprint 71 is the real current one).
+        // Active sprint: pull extra rows so we can drop leftovers from older still-open
+        // sprints (e.g. Sprint 70 lingering while Sprint 71 is the real current one).
+        let maxResults = source == .activeSprint
+            ? max(Prefs.jiraMaxIssues, 40)
+            : Prefs.jiraMaxIssues
         let body: [String: Any] = [
             "jql": jql,
-            "maxResults": max(Prefs.jiraMaxIssues, 40),
+            "maxResults": maxResults,
             "fields": fields
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -545,25 +588,33 @@ final class JiraStore: ObservableObject {
             )
         }
 
-        // Prefer the newest active sprint by start date (not ticket count), so an
-        // unfinished previous sprint does not pollute the current board list.
-        let currentSprintName = sprintMeta.max { a, b in
-            (a.value.start ?? .distantPast) < (b.value.start ?? .distantPast)
-        }?.key
-        let currentSprintId = currentSprintName.flatMap { sprintMeta[$0]?.id }
+        let issues: [JiraIssue]
+        let sprintName: String?
+        if source == .activeSprint {
+            // Prefer the newest active sprint by start date (not ticket count), so an
+            // unfinished previous sprint does not pollute the current board list.
+            let currentSprintName = sprintMeta.max { a, b in
+                (a.value.start ?? .distantPast) < (b.value.start ?? .distantPast)
+            }?.key
+            let currentSprintId = currentSprintName.flatMap { sprintMeta[$0]?.id }
 
-        let filtered = rows.filter { row in
-            if let currentSprintId, let rowId = row.sprintId {
-                return rowId == currentSprintId
+            let filtered = rows.filter { row in
+                if let currentSprintId, let rowId = row.sprintId {
+                    return rowId == currentSprintId
+                }
+                if let currentSprintName, let name = row.sprintName {
+                    return name == currentSprintName
+                }
+                return true
             }
-            if let currentSprintName, let name = row.sprintName {
-                return name == currentSprintName
-            }
-            return true
+            issues = Array(filtered.prefix(Prefs.jiraMaxIssues).map(\.issue))
+            sprintName = currentSprintName
+        } else {
+            issues = Array(rows.prefix(Prefs.jiraMaxIssues).map(\.issue))
+            sprintName = nil
         }
 
-        let issues = Array(filtered.prefix(Prefs.jiraMaxIssues).map(\.issue))
-        return (issues, currentSprintName)
+        return (issues, listTitle(for: source, sprintName: sprintName))
     }
 
     /// Resolve GreenHopper Sprint custom field once per process.

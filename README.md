@@ -1,18 +1,18 @@
 # DayCue
 
-macOS menu bar app for today’s calendar meetings — and optionally your current Jira sprint.
+macOS menu bar app for today’s calendar meetings — and optionally your Jira tickets.
 
-DayCue reads events from Apple Calendar (including Google calendars synced into Calendar), lists them in a compact menu, and can float a small always-on-top cue before a meeting starts. Hover a meeting for time, calendar, location, and notes; click to open Zoom / Meet when a link is present. Turn on Jira in Preferences to show the active sprint under the meeting list — hover a ticket for summary / description / comments, click to open in Jira, right-click to change status.
+DayCue reads events from Apple Calendar (including Google calendars synced into Calendar), lists them in a compact menu, and can float a small always-on-top cue before a meeting starts. Hover a meeting for time, calendar, location, and notes; click to open Zoom / Meet when a link is present. Turn on Jira in Preferences to show tickets under the meeting list (active sprint, assigned, in progress, watching, or custom JQL) — hover a ticket for summary / description / comments, click to open in Jira, right-click to change status.
 
 <p align="center">
-  <img src="docs/screenshots/popover.png" alt="DayCue menu — daily agenda spine and active Jira sprint" width="406" />
+  <img src="docs/screenshots/popover.png" alt="DayCue menu — daily agenda spine and Jira ticket list" width="406" />
 </p>
 
 ## Screenshots
 
 | Menu | Meeting hover | Jira hover |
 | --- | --- | --- |
-| <img src="docs/screenshots/popover.png" alt="DayCue menu with daily agenda and sprint list" width="260" /> | <img src="docs/screenshots/meeting-tooltip.png" alt="Meeting speech-bubble tooltip" width="260" /> | <img src="docs/screenshots/jira-tooltip.png" alt="Jira ticket speech-bubble tooltip" width="260" /> |
+| <img src="docs/screenshots/popover.png" alt="DayCue menu with daily agenda and Jira tickets" width="260" /> | <img src="docs/screenshots/meeting-tooltip.png" alt="Meeting speech-bubble tooltip" width="260" /> | <img src="docs/screenshots/jira-tooltip.png" alt="Jira ticket speech-bubble tooltip" width="260" /> |
 
 | Floating cue | Preferences |
 | --- | --- |
@@ -45,7 +45,7 @@ Menu bar icon choices (color + white sets):
 - **Join links** — prefers Zoom **Start** for hosts; falls back to join / Meet / Teams / Webex from the event URL, location, or notes
 - **Floating cue** — always-on-top countdown before start, elapsed timer once started; dismissible; position remembered
 - **Meeting alert** — optional sound at start (or up to 10 minutes before); repeat count; default sound is Hero
-- **Jira sprint list** (optional) — current open sprint under the meeting list; sortable Key / Status / Summary headers; status colors and story points; hover for formatted description / comments; click opens the ticket; right-click changes status (Parent-required workflows are called out clearly)
+- **Jira ticket list** (optional) — choose how tickets load: active sprint (Scrum default), assigned to me, in progress, watching, or custom JQL; sortable Key / Status / Summary headers; status colors and story points; hover for formatted description / comments; click opens the ticket; right-click changes status (Parent-required workflows are called out clearly)
 - **Popover appearance** — eight themes (Native macOS default, plus Midnight Glass, Warm Graphite, Ocean Blue, Teal Terminal, Soft Light, Violet Night, Copper Dark) for the menu, floating strip, and hover cards
 - **Menu bar icons** — 10 glyphs in color or white; optional cue flash (orange → red) while the floating cue is up; optional yellow ↔ green pulse while a meeting is in progress and the cue is closed
 - **Calendars** — enable/disable calendars and override day-strip colors; Reset restores Calendar.app’s color
@@ -102,7 +102,7 @@ Open **Preferences** from the menu footer or right-click the menubar icon.
 | Day strip | on, 9 AM–5 PM |
 | Floating day strip | off (always on top; hover card + click-to-join) |
 | Zoom icon in pills | on |
-| Jira sprint list | off — site URL, Atlassian email, API token, assigned-to-me, max issues |
+| Jira ticket list | off — site URL, Atlassian email, API token; ticket source Active sprint (or Assigned / In progress / Watching / Custom JQL); assigned-to-me (sprint only); max issues |
 | Launch at login | off |
 
 Prefs live in `UserDefaults` for `app.daycue`. The Jira API token is stored under `~/Library/Application Support/DayCue/` (mode `0600`), not Keychain, so ad-hoc rebuilds do not re-prompt.
@@ -111,7 +111,7 @@ Prefs live in `UserDefaults` for `app.daycue`. The Jira API token is stored unde
 
 DayCue reads calendar events locally via EventKit. It does not send calendar data to a network service. Join links open in the system default handler (Zoom / browser).
 
-Optional Jira support talks only to your configured Atlassian site (`/rest/api/3/...`) with the API token you paste in Preferences. The token stays on disk in Application Support; sprint issue data is fetched to display in the menu and is not uploaded elsewhere.
+Optional Jira support talks only to your configured Atlassian site (`/rest/api/3/...`) with the API token you paste in Preferences. The token stays on disk in Application Support; ticket data for your chosen source is fetched to display in the menu and is not uploaded elsewhere.
 
 ## Contributing
 

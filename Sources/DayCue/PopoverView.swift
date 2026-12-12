@@ -272,10 +272,10 @@ struct PopoverView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.muted)
                 Group {
-                    if let name = jiraStore.activeSprintName, !name.isEmpty {
-                        Text("Active sprint: \(name)")
+                    if let title = jiraStore.listTitle, !title.isEmpty {
+                        Text(title)
                     } else {
-                        Text("Active sprint")
+                        Text(Prefs.jiraTicketSource.listTitle)
                     }
                 }
                 .font(.system(size: 11, weight: .semibold))
@@ -300,7 +300,7 @@ struct PopoverView: View {
                     .padding(.bottom, 8)
                     .fixedSize(horizontal: false, vertical: true)
             } else if jiraStore.issues.isEmpty {
-                Text(jiraStore.isLoading ? "Loading tickets…" : "No sprint issues.")
+                Text(jiraStore.isLoading ? "Loading tickets…" : "No tickets.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
                     .padding(.horizontal, 12)
