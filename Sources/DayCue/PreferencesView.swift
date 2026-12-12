@@ -24,6 +24,8 @@ struct PreferencesView: View {
     @State private var jiraEnabled: Bool = Prefs.jiraEnabled
     @State private var jiraAccountEmail: String = Prefs.jiraAccountEmail
     @State private var jiraSiteURL: String = Prefs.jiraSiteURL
+    @State private var jiraTicketSource: JiraTicketSource = Prefs.jiraTicketSource
+    @State private var jiraCustomJQL: String = Prefs.jiraCustomJQL
     @State private var jiraAssignedToMeOnly: Bool = Prefs.jiraAssignedToMeOnly
     @State private var jiraMaxIssues: Int = Prefs.jiraMaxIssues
     @State private var jiraTestResult: String?
@@ -267,7 +269,7 @@ struct PreferencesView: View {
             }
 
             Section {
-                Toggle("Show Jira sprint tickets in menu", isOn: $jiraEnabled)
+                Toggle("Show Jira tickets in menu", isOn: $jiraEnabled)
                     .onChange(of: jiraEnabled) { Prefs.jiraEnabled = $0 }
             } header: {
                 Text("Jira")
@@ -291,15 +293,40 @@ struct PreferencesView: View {
                 }
 
                 Section {
-                    Toggle("Only issues assigned to me", isOn: $jiraAssignedToMeOnly)
-                        .onChange(of: jiraAssignedToMeOnly) { Prefs.jiraAssignedToMeOnly = $0 }
+                    Picker("Show tickets from", selection: $jiraTicketSource) {
+                        ForEach(JiraTicketSource.allCases) { source in
+                            Text(source.title).tag(source)
+                        }
+                    }
+                    .onChange(of: jiraTicketSource) { Prefs.jiraTicketSource = $0 }
+
+                    Text(jiraTicketSource.detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if jiraTicketSource == .customJQL {
+                        TextEditor(text: $jiraCustomJQL)
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(minHeight: 72, maxHeight: 120)
+                            .onChange(of: jiraCustomJQL) { Prefs.jiraCustomJQL = $0 }
+                    }
+
+                    if jiraTicketSource == .activeSprint {
+                        Toggle("Only issues assigned to me", isOn: $jiraAssignedToMeOnly)
+                            .onChange(of: jiraAssignedToMeOnly) { Prefs.jiraAssignedToMeOnly = $0 }
+                    }
 
                     Stepper(value: $jiraMaxIssues, in: 3...30) {
                         Text("Max issues: \(jiraMaxIssues)")
                     }
                     .onChange(of: jiraMaxIssues) { Prefs.jiraMaxIssues = $0 }
                 } header: {
-                    Text("Sprint list")
+                    Text("Ticket list")
+                } footer: {
+                    if jiraTicketSource == .customJQL {
+                        Text("Paste any valid JQL. Example: project = DEMO AND assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC")
+                    }
                 }
 
                 Section {
@@ -419,6 +446,8 @@ struct PreferencesView: View {
             jiraEnabled = Prefs.jiraEnabled
             jiraAccountEmail = Prefs.jiraAccountEmail
             jiraSiteURL = Prefs.jiraSiteURL
+            jiraTicketSource = Prefs.jiraTicketSource
+            jiraCustomJQL = Prefs.jiraCustomJQL
             jiraAssignedToMeOnly = Prefs.jiraAssignedToMeOnly
             jiraMaxIssues = Prefs.jiraMaxIssues
             appearance = Prefs.appearance

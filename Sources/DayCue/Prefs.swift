@@ -33,6 +33,8 @@ enum Prefs {
         static let jiraSiteURL = "jiraSiteURL"
         static let jiraAssignedToMeOnly = "jiraAssignedToMeOnly"
         static let jiraMaxIssues = "jiraMaxIssues"
+        static let jiraTicketSource = "jiraTicketSource"
+        static let jiraCustomJQL = "jiraCustomJQL"
         static let appearance = "dayCueAppearance"
     }
 
@@ -317,11 +319,35 @@ enum Prefs {
         set { defaults.set(max(1, min(10, newValue)), forKey: Key.alertRepeatCount) }
     }
 
-    /// Show active-sprint tickets under the meeting list.
+    /// Show Jira tickets under the meeting list.
     static var jiraEnabled: Bool {
         get { defaults.bool(forKey: Key.jiraEnabled) }
         set {
             defaults.set(newValue, forKey: Key.jiraEnabled)
+            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+        }
+    }
+
+    /// Which Jira query feeds the menu list. Missing / invalid → active sprint.
+    static var jiraTicketSource: JiraTicketSource {
+        get {
+            guard let raw = defaults.string(forKey: Key.jiraTicketSource),
+                  let value = JiraTicketSource(rawValue: raw) else {
+                return .activeSprint
+            }
+            return value
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.jiraTicketSource)
+            NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
+        }
+    }
+
+    /// Used when `jiraTicketSource == .customJQL`.
+    static var jiraCustomJQL: String {
+        get { defaults.string(forKey: Key.jiraCustomJQL) ?? "" }
+        set {
+            defaults.set(newValue, forKey: Key.jiraCustomJQL)
             NotificationCenter.default.post(name: .dayCueJiraChanged, object: nil)
         }
     }
