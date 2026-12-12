@@ -7,6 +7,8 @@ extension Notification.Name {
     static let dayCueFloatingTimelineChanged = Notification.Name("dayCueFloatingTimelineChanged")
     static let dayCueJiraChanged = Notification.Name("dayCueJiraChanged")
     static let dayCueAppearanceChanged = Notification.Name("dayCueAppearanceChanged")
+    /// object: `PreferencesPane.rawValue` — select that sidebar pane in Preferences.
+    static let dayCueSelectPreferencesPane = Notification.Name("dayCueSelectPreferencesPane")
 }
 
 enum MenuBarIconChoice: String, CaseIterable, Identifiable {
