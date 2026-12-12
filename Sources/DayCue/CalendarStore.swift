@@ -23,6 +23,8 @@ final class CalendarStore: ObservableObject {
     private var prefsObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     private var changeRefreshWorkItem: DispatchWorkItem?
+    /// When set, refresh / day navigation must not overwrite `viewedMeetings` (README capture).
+    private var docsCaptureMeetingsLocked = false
 
     var isViewingToday: Bool {
         Calendar.current.isDateInToday(viewedDay)
@@ -200,7 +202,9 @@ final class CalendarStore: ObservableObject {
         await MainActor.run {
             self.calendars = available
             self.meetings = todayMeetings
-            self.viewedMeetings = dayMeetings
+            if !self.docsCaptureMeetingsLocked {
+                self.viewedMeetings = dayMeetings
+            }
             self.lastRefresh = Date()
             self.authStatus = EKEventStore.authorizationStatus(for: .event)
             self.authError = nil
@@ -212,6 +216,10 @@ final class CalendarStore: ObservableObject {
         let cal = Calendar.current
         let start = cal.startOfDay(for: date)
         await MainActor.run { self.viewedDay = start }
+
+        if await MainActor.run(body: { self.docsCaptureMeetingsLocked }) {
+            return
+        }
 
         let status = EKEventStore.authorizationStatus(for: .event)
         guard Self.isAuthorized(status) else {
@@ -233,6 +241,14 @@ final class CalendarStore: ObservableObject {
         let current = await MainActor.run { self.viewedDay }
         guard let next = Calendar.current.date(byAdding: .day, value: days, to: current) else { return }
         await setViewedDay(next)
+    }
+
+    /// Docs capture only — replace the viewed-day list so README shots show the agenda spine.
+    @MainActor
+    func replaceViewedMeetingsForDocs(_ meetings: [Meeting]) {
+        docsCaptureMeetingsLocked = true
+        viewedMeetings = meetings
+        objectWillChange.send()
     }
 
     private static func fetchMeetings(

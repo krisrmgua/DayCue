@@ -138,14 +138,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 return
             }
 
+            // Preferences shot should show the default theme selected.
+            Prefs.appearance = .nativeMacOS
+
             popover.behavior = .applicationDefined
             popover.animates = false
             if !popover.isShown {
                 popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             }
             hardenPopoverBackground()
+            // Seed after show; CalendarStore locks so refresh / reset cannot wipe samples.
+            store.replaceViewedMeetingsForDocs(docsAgendaMeetings())
             // Let SwiftUI settle on content size / Jira list.
-            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await Task.sleep(nanoseconds: 900_000_000)
 
             let popoverWindow = popover.contentViewController?.view.window
             _ = DocsCapture.saveWindow(popoverWindow, name: "popover")
@@ -153,10 +158,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             // Meeting tooltip — use a real event when present, else a docs stand-in.
             if let popoverWindow {
                 jiraTooltip.hide()
-                let meeting = store.viewedMeetings.first(where: { !$0.isPast })
+                let meeting = store.viewedMeetings.first(where: { $0.notes != nil || $0.location != nil })
+                    ?? store.viewedMeetings.first(where: { !$0.isPast })
                     ?? store.viewedMeetings.first
                     ?? docsSampleMeeting()
-                let row = docsFakeRowRect(in: popoverWindow, fromTop: 100, height: 24)
+                // Aim at the second agenda row (below day strip / header).
+                let row = docsFakeRowRect(in: popoverWindow, fromTop: 150, height: 40)
                 meetingHoverBridge.setMeeting(meeting, rowScreenRect: row)
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 meetingTooltip.expandSectionsForDocs(["location", "notes"])
@@ -198,21 +205,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func docsSampleMeeting() -> Meeting {
-        let start = Calendar.current.date(bySettingHour: 10, minute: 30, second: 0, of: Date()) ?? Date()
-        let end = start.addingTimeInterval(1800)
-        return Meeting(
-            id: "docs-sample",
-            title: "Sprint Planning",
-            start: start,
-            end: end,
-            calendarID: "docs",
-            calendarName: "Work",
-            calendarTint: CalendarTint(red: 0.20, green: 0.55, blue: 0.95),
-            joinURL: URL(string: "https://zoom.us/j/123456789"),
-            isAllDay: false,
-            location: "Zoom · Building A",
-            notes: "Agenda\n• Review sprint goals\n• Point remaining stories\n• Call out blockers"
-        )
+        docsAgendaMeetings().first ?? {
+            let start = Calendar.current.date(bySettingHour: 10, minute: 30, second: 0, of: Date()) ?? Date()
+            let end = start.addingTimeInterval(1800)
+            return Meeting(
+                id: "docs-sample",
+                title: "Sprint Planning",
+                start: start,
+                end: end,
+                calendarID: "docs",
+                calendarName: "Work",
+                calendarTint: CalendarTint(red: 0.20, green: 0.55, blue: 0.95),
+                joinURL: URL(string: "https://zoom.us/j/123456789"),
+                isAllDay: false,
+                location: "Zoom · Building A",
+                notes: "Agenda\n• Review sprint goals\n• Point remaining stories\n• Call out blockers"
+            )
+        }()
+    }
+
+    /// Multi-tint sample agenda for README screenshots (blue + green calendars).
+    private func docsAgendaMeetings() -> [Meeting] {
+        let cal = Calendar.current
+        let day = Date()
+        let work = CalendarTint(red: 0.25, green: 0.55, blue: 0.95)
+        let personal = CalendarTint(red: 0.20, green: 0.75, blue: 0.45)
+        func make(
+            id: String,
+            hour: Int,
+            minute: Int,
+            duration: TimeInterval,
+            title: String,
+            tint: CalendarTint,
+            calendarID: String,
+            calendarName: String,
+            join: String? = nil,
+            location: String? = nil,
+            notes: String? = nil
+        ) -> Meeting {
+            let start = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+            return Meeting(
+                id: id,
+                title: title,
+                start: start,
+                end: start.addingTimeInterval(duration),
+                calendarID: calendarID,
+                calendarName: calendarName,
+                calendarTint: tint,
+                joinURL: join.flatMap(URL.init(string:)),
+                isAllDay: false,
+                location: location,
+                notes: notes
+            )
+        }
+        return [
+            make(id: "docs-busy", hour: 8, minute: 0, duration: 1800, title: "BUSY",
+                 tint: work, calendarID: "docs-work", calendarName: "Work"),
+            make(id: "docs-zoom", hour: 8, minute: 30, duration: 1800, title: "ZcC Attack!!!!",
+                 tint: work, calendarID: "docs-work", calendarName: "Work",
+                 join: "https://zoom.us/j/123456789",
+                 location: "Zoom",
+                 notes: "Standup notes"),
+            make(id: "docs-shannon", hour: 9, minute: 30, duration: 3600, title: "Shannon Appt",
+                 tint: personal, calendarID: "docs-personal", calendarName: "Personal"),
+            make(id: "docs-kris", hour: 12, minute: 45, duration: 2700, title: "KRIS - DR APP",
+                 tint: personal, calendarID: "docs-personal", calendarName: "Personal",
+                 location: "Clinic",
+                 notes: "Bring insurance card"),
+        ]
     }
 
     /// Screen rect for a synthetic row so the speech-bubble caret has something to aim at.
@@ -577,6 +637,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidShow(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
         hardenPopoverBackground()
+        // Docs capture seeds viewedMeetings after show — don't wipe them.
+        guard !DocsCapture.isEnabled else { return }
         Task { await store.resetViewedDayToToday() }
     }
 

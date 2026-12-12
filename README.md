@@ -5,18 +5,18 @@ macOS menu bar app for today’s calendar meetings — and optionally your curre
 DayCue reads events from Apple Calendar (including Google calendars synced into Calendar), lists them in a compact menu, and can float a small always-on-top cue before a meeting starts. Hover a meeting for time, calendar, location, and notes; click to open Zoom / Meet when a link is present. Turn on Jira in Preferences to show the active sprint under the meeting list — hover a ticket for summary / description / comments, click to open in Jira, right-click to change status.
 
 <p align="center">
-  <img src="docs/screenshots/popover.png" alt="DayCue menu — meetings and active Jira sprint" width="406" />
+  <img src="docs/screenshots/popover.png" alt="DayCue menu — daily agenda spine and active Jira sprint" width="406" />
 </p>
 
 ## Screenshots
 
 | Menu | Meeting hover | Jira hover |
 | --- | --- | --- |
-| <img src="docs/screenshots/popover.png" alt="DayCue menu with sprint list" width="260" /> | <img src="docs/screenshots/meeting-tooltip.png" alt="Meeting speech-bubble tooltip" width="260" /> | <img src="docs/screenshots/jira-tooltip.png" alt="Jira ticket speech-bubble tooltip" width="260" /> |
+| <img src="docs/screenshots/popover.png" alt="DayCue menu with daily agenda and sprint list" width="260" /> | <img src="docs/screenshots/meeting-tooltip.png" alt="Meeting speech-bubble tooltip" width="260" /> | <img src="docs/screenshots/jira-tooltip.png" alt="Jira ticket speech-bubble tooltip" width="260" /> |
 
 | Floating cue | Preferences |
 | --- | --- |
-| <img src="docs/screenshots/cue.png" alt="Floating meeting cue" width="260" /> | <img src="docs/screenshots/preferences.png" alt="DayCue Preferences" width="260" /> |
+| <img src="docs/screenshots/cue.png" alt="Floating meeting cue" width="260" /> | <img src="docs/screenshots/preferences.png" alt="DayCue Preferences — popover appearance themes" width="260" /> |
 
 Day strip in the menu (9 AM–5 PM) with a high-contrast now needle:
 
@@ -38,14 +38,15 @@ Menu bar icon choices (color + white sets):
 
 ## Features
 
-- **Meeting list** — today’s timed events in a compact menu; hover a row to highlight it in that calendar’s color and open a speech-bubble card (title, time range, calendar, Zoom/join, expandable location + notes)
+- **Daily agenda** — timed meetings on a vertical time spine with calendar-colored bubbles (and optional Zoom camera); past rows fade; hover highlights the row and opens a speech-bubble card (title, time range, calendar, Zoom/join, expandable location + notes)
 - **Day browser** — previous / next day in the header, **Go2 Today** to jump back; reopening the menu always returns to today
-- **Day strip** — configurable workday timeline; overlapping meetings stack in lanes; pills use each calendar’s color; optional Zoom styling (blue fill + white camera); full-height white now needle with dark halo
+- **Day strip** — configurable workday timeline above the agenda; overlapping meetings stack in lanes; pills use each calendar’s color; optional Zoom styling (blue fill + white camera); full-height white now needle with dark halo
 - **Floating day strip** — optional always-on-top compact strip (prefs toggle; drag to move, position remembered); hover shows a meeting card (title, time, calendar); click a Zoom / join pill to open the link
 - **Join links** — prefers Zoom **Start** for hosts; falls back to join / Meet / Teams / Webex from the event URL, location, or notes
 - **Floating cue** — always-on-top countdown before start, elapsed timer once started; dismissible; position remembered
 - **Meeting alert** — optional sound at start (or up to 10 minutes before); repeat count; default sound is Hero
-- **Jira sprint list** (optional) — current open sprint under the meeting list; status colors and story points; hover for formatted description / comments; click opens the ticket; right-click changes status (Parent-required workflows are called out clearly)
+- **Jira sprint list** (optional) — current open sprint under the meeting list; sortable Key / Status / Summary headers; status colors and story points; hover for formatted description / comments; click opens the ticket; right-click changes status (Parent-required workflows are called out clearly)
+- **Popover appearance** — eight themes (Native macOS default, plus Midnight Glass, Warm Graphite, Ocean Blue, Teal Terminal, Soft Light, Violet Night, Copper Dark) for the menu, floating strip, and hover cards
 - **Menu bar icons** — 10 glyphs in color or white; optional cue flash (orange → red) while the floating cue is up; optional yellow ↔ green pulse while a meeting is in progress and the cue is closed
 - **Calendars** — enable/disable calendars and override day-strip colors; Reset restores Calendar.app’s color
 - **Outside click dismiss** — clicking the desktop closes the menu and any hover card
@@ -91,6 +92,7 @@ Open **Preferences** from the menu footer or right-click the menubar icon.
 
 | Setting | Default |
 | --- | --- |
+| Popover appearance | Native macOS |
 | White menu bar icon | on |
 | Flash icon with meeting cue | off (only when white icon is on) |
 | Pulse icon during meetings | off (yellow ↔ green when cue is closed; only when white icon is on) |
