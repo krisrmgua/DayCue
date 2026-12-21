@@ -10,6 +10,12 @@ final class FloatingTimelinePanelController: NSObject, NSWindowDelegate {
     private var hoverBridge: FloatingTimelineHoverBridge?
     private var lastSignature = ""
 
+    /// Local monitor so the strip stays draggable even though SwiftUI owns hit-testing.
+    private var dragMonitor: Any?
+    private var dragMouseDownPoint: NSPoint?
+    private var isDraggingStrip = false
+    private let dragThreshold: CGFloat = 4
+
     func sync(meetings: [Meeting]) {
         guard Prefs.floatingTimelineEnabled else {
             hide()
@@ -51,6 +57,7 @@ final class FloatingTimelinePanelController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
+        removeDragMonitor()
         hideTooltip()
         hoverBridge?.onChange = nil
         hoverBridge = nil
@@ -95,7 +102,9 @@ final class FloatingTimelinePanelController: NSObject, NSWindowDelegate {
         p.backgroundColor = .clear
         p.hasShadow = true
         p.hidesOnDeactivate = false
-        p.isMovableByWindowBackground = true
+        // SwiftUI track `contentShape` + tap steals mouseDown, so background-move
+        // never fires. Drag is handled by `installDragMonitor` instead.
+        p.isMovableByWindowBackground = false
         p.becomesKeyOnlyIfNeeded = true
         p.contentView = host
         p.delegate = self
@@ -104,7 +113,70 @@ final class FloatingTimelinePanelController: NSObject, NSWindowDelegate {
         panel = p
         resizeToFit()
         positionPanel()
+        installDragMonitor()
         p.orderFrontRegardless()
+    }
+
+    // MARK: - Drag (AppKit monitor)
+
+    private func installDragMonitor() {
+        removeDragMonitor()
+        dragMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        ) { [weak self] event in
+            self?.handleDragEvent(event) ?? event
+        }
+    }
+
+    private func removeDragMonitor() {
+        if let dragMonitor {
+            NSEvent.removeMonitor(dragMonitor)
+        }
+        dragMonitor = nil
+        dragMouseDownPoint = nil
+        isDraggingStrip = false
+    }
+
+    private func handleDragEvent(_ event: NSEvent) -> NSEvent? {
+        guard let panel, event.window == panel else { return event }
+
+        switch event.type {
+        case .leftMouseDown:
+            dragMouseDownPoint = event.locationInWindow
+            isDraggingStrip = false
+            return event
+
+        case .leftMouseDragged:
+            guard let start = dragMouseDownPoint else { return event }
+            let now = event.locationInWindow
+            if !isDraggingStrip {
+                let dist = hypot(now.x - start.x, now.y - start.y)
+                guard dist >= dragThreshold else { return event }
+                isDraggingStrip = true
+            }
+            let screenPoint = panel.convertPoint(toScreen: now)
+            panel.setFrameOrigin(NSPoint(
+                x: screenPoint.x - start.x,
+                y: screenPoint.y - start.y
+            ))
+            // Swallow once dragging so SwiftUI doesn’t treat it as a tap/selection.
+            return nil
+
+        case .leftMouseUp:
+            defer {
+                dragMouseDownPoint = nil
+                isDraggingStrip = false
+            }
+            if isDraggingStrip {
+                Prefs.floatingTimelineOrigin = panel.frame.origin
+                // Swallow mouseUp after a drag so pill onTapGesture does not fire.
+                return nil
+            }
+            return event
+
+        default:
+            return event
+        }
     }
 
     private func resizeToFit() {
