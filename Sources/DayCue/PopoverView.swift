@@ -14,6 +14,7 @@ struct PopoverView: View {
 
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
     @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
+    @State private var menuBarIconDarkBackground: Bool = Prefs.menuBarIconDarkBackground
     @State private var hoveredMeetingID: String?
     @State private var hoveredIssueKey: String?
     @State private var appearanceEpoch = 0
@@ -98,10 +99,12 @@ struct PopoverView: View {
         .onAppear {
             menuBarIcon = Prefs.menuBarIcon
             menuBarIconWhite = Prefs.menuBarIconWhite
+            menuBarIconDarkBackground = Prefs.menuBarIconDarkBackground
         }
         .onReceive(NotificationCenter.default.publisher(for: .dayCueMenuBarIconChanged)) { _ in
             menuBarIcon = Prefs.menuBarIcon
             menuBarIconWhite = Prefs.menuBarIconWhite
+            menuBarIconDarkBackground = Prefs.menuBarIconDarkBackground
         }
         .onReceive(NotificationCenter.default.publisher(for: .dayCueCalendarsChanged)) { _ in
             appearanceEpoch &+= 1
@@ -113,12 +116,14 @@ struct PopoverView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(nsImage: MenuBarIcon.previewImage(choice: menuBarIcon, white: menuBarIconWhite)
-                  ?? MenuBarIcon.image(choice: menuBarIcon, white: menuBarIconWhite))
+            Image(nsImage: headerMenuBarImage)
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(width: 18, height: 18)
+                .frame(
+                    width: menuBarIconDarkBackground ? 26 : 18,
+                    height: menuBarIconDarkBackground ? 22 : 18
+                )
 
             Text("DayCue")
                 .font(.system(size: 13, weight: .semibold))
@@ -136,6 +141,16 @@ struct PopoverView: View {
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 4)
+    }
+
+    private var headerMenuBarImage: NSImage {
+        let useWhite = menuBarIconWhite || menuBarIconDarkBackground
+        var image = MenuBarIcon.previewImage(choice: menuBarIcon, white: useWhite)
+            ?? MenuBarIcon.image(choice: menuBarIcon, white: useWhite)
+        if menuBarIconDarkBackground {
+            image = MenuBarIcon.withDarkBarBackground(image)
+        }
+        return image
     }
 
     private var dayNavigator: some View {

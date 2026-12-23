@@ -569,7 +569,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func applyMenuBarIcon() {
         guard let button = statusItem.button else { return }
-        var image = MenuBarIcon.image()
+        // Dark backdrop needs a light glyph for contrast (same as Repoes Sweep).
+        let useWhite = Prefs.menuBarIconUsesMonochromeGlyph
+        var image = MenuBarIcon.image(white: useWhite)
         let amount = (sin(flashPhase) + 1) * 0.5
         switch menuBarIconEffect {
         case .none:
@@ -582,6 +584,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             // Ease yellow ↔ green for the whole in-progress meeting.
             let tint = Self.blend(Theme.nsPulseYellow, Theme.nsPulseGreen, amount: amount)
             image = MenuBarIcon.recolored(image, as: tint)
+        }
+        if Prefs.menuBarIconDarkBackground {
+            image = MenuBarIcon.withDarkBarBackground(image)
         }
         image.isTemplate = false
         button.image = image
@@ -598,7 +603,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private var menuBarIconEffect: MenuBarIconEffect {
-        guard Prefs.menuBarIconWhite else { return .none }
+        guard Prefs.menuBarIconUsesMonochromeGlyph else { return .none }
 
         // Cue flash owns the icon whenever the always-on-top cue is showing.
         if Prefs.menuBarIconFlashCue, countdown.isVisible {

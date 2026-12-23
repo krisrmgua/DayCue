@@ -67,6 +67,31 @@ enum MenuBarIcon {
         return white ? whitened(img) : img
     }
 
+    /// Black 55% rounded capsule behind the glyph — matches Repoes Sweep / Tickr menu-bar backdrop.
+    static func withDarkBarBackground(_ glyph: NSImage) -> NSImage {
+        let padX: CGFloat = 4
+        let padY: CGFloat = 2
+        let gw = max(glyph.size.width, 1)
+        let gh = max(glyph.size.height, 1)
+        let size = NSSize(width: gw + padX * 2, height: gh + padY * 2)
+        let out = NSImage(size: size, flipped: false) { rect in
+            let capsule = NSRect(x: 0.5, y: 0.5, width: rect.width - 1, height: rect.height - 1)
+            let radius = min(5, capsule.height / 2)
+            let path = NSBezierPath(roundedRect: capsule, xRadius: radius, yRadius: radius)
+            NSColor.black.withAlphaComponent(0.55).setFill()
+            path.fill()
+            glyph.draw(
+                in: NSRect(x: padX, y: padY, width: gw, height: gh),
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1.0
+            )
+            return true
+        }
+        out.isTemplate = false
+        return out
+    }
+
     /// Recolor an opaque glyph (white set) to a solid tint, keeping alpha.
     static func recolored(_ source: NSImage, as color: NSColor) -> NSImage {
         let size = source.size
