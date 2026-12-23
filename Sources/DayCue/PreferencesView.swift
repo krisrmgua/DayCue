@@ -53,6 +53,7 @@ struct PreferencesView: View {
     @State private var alertRepeatCount: Int = Prefs.alertRepeatCount
     @State private var menuBarIcon: MenuBarIconChoice = Prefs.menuBarIcon
     @State private var menuBarIconWhite: Bool = Prefs.menuBarIconWhite
+    @State private var menuBarIconDarkBackground: Bool = Prefs.menuBarIconDarkBackground
     @State private var menuBarIconFlashCue: Bool = Prefs.menuBarIconFlashCue
     @State private var menuBarIconFlashInMeeting: Bool = Prefs.menuBarIconFlashInMeeting
     @State private var showTimelineZoomIcon: Bool = Prefs.showTimelineZoomIcon
@@ -148,13 +149,22 @@ struct PreferencesView: View {
                 Toggle("White menu bar icon", isOn: $menuBarIconWhite)
                     .onChange(of: menuBarIconWhite) { newValue in
                         Prefs.menuBarIconWhite = newValue
-                        if !newValue {
+                        if !Prefs.menuBarIconUsesMonochromeGlyph {
                             menuBarIconFlashCue = false
                             menuBarIconFlashInMeeting = false
                         }
                     }
 
-                if menuBarIconWhite {
+                Toggle("Dark menu-bar background", isOn: $menuBarIconDarkBackground)
+                    .onChange(of: menuBarIconDarkBackground) { newValue in
+                        Prefs.menuBarIconDarkBackground = newValue
+                        if !Prefs.menuBarIconUsesMonochromeGlyph {
+                            menuBarIconFlashCue = false
+                            menuBarIconFlashInMeeting = false
+                        }
+                    }
+
+                if menuBarIconWhite || menuBarIconDarkBackground {
                     Toggle("Flash icon with meeting cue", isOn: $menuBarIconFlashCue)
                         .onChange(of: menuBarIconFlashCue) { Prefs.menuBarIconFlashCue = $0 }
                         .padding(.leading, 4)
@@ -175,9 +185,9 @@ struct PreferencesView: View {
             Text("Menu bar icon")
         } footer: {
             sectionFooter(
-                menuBarIconWhite
-                    ? "White glyph set. Cue flash: orange while the floating cue is up before start, red once started (stops when you dismiss the cue). Meeting pulse: yellow ↔ green while a meeting is in progress and the cue is closed. Picker tiles stay in color so you can tell them apart."
-                    : "White menu bar icon uses the white glyph set. The choices below stay in color so you can tell them apart."
+                menuBarIconWhite || menuBarIconDarkBackground
+                    ? "Dark menu-bar background draws a soft black capsule behind the glyph (same idea as Repoes Sweep) and uses the white set for contrast. Cue flash: orange while the floating cue is up before start, red once started. Meeting pulse: yellow ↔ green while a meeting is in progress and the cue is closed. Picker tiles stay in color so you can tell them apart."
+                    : "White menu bar icon uses the white glyph set. Dark menu-bar background adds a soft black capsule behind the icon. The choices below stay in color so you can tell them apart."
             )
         }
     }
@@ -554,6 +564,7 @@ struct PreferencesView: View {
         alertRepeatCount = Prefs.alertRepeatCount
         menuBarIcon = Prefs.menuBarIcon
         menuBarIconWhite = Prefs.menuBarIconWhite
+        menuBarIconDarkBackground = Prefs.menuBarIconDarkBackground
         menuBarIconFlashCue = Prefs.menuBarIconFlashCue
         menuBarIconFlashInMeeting = Prefs.menuBarIconFlashInMeeting
         showTimelineZoomIcon = Prefs.showTimelineZoomIcon

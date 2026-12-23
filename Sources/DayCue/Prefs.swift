@@ -18,6 +18,7 @@ enum Prefs {
         static let workdayEnd = "workdayEndHour"
         static let menuBarIcon = "menuBarIcon"
         static let menuBarIconWhite = "menuBarIconWhite"
+        static let menuBarIconDarkBackground = "menuBarIconDarkBackground"
         static let menuBarIconFlashCue = "menuBarIconFlashCue"
         static let menuBarIconFlashInMeeting = "menuBarIconFlashInMeeting"
         static let disabledCalendars = "disabledCalendarIDs"
@@ -168,8 +169,8 @@ enum Prefs {
         }
         set {
             defaults.set(newValue, forKey: Key.menuBarIconWhite)
-            if !newValue {
-                // Flash effects only apply to the white glyph set.
+            if !menuBarIconUsesMonochromeGlyph {
+                // Flash effects need a monochrome glyph (white set and/or dark backdrop).
                 defaults.set(false, forKey: Key.menuBarIconFlashCue)
                 defaults.set(false, forKey: Key.menuBarIconFlashInMeeting)
             }
@@ -177,11 +178,29 @@ enum Prefs {
         }
     }
 
+    /// Black 55% capsule behind the menu bar glyph (same idea as Repoes Sweep).
+    static var menuBarIconDarkBackground: Bool {
+        get { defaults.bool(forKey: Key.menuBarIconDarkBackground) }
+        set {
+            defaults.set(newValue, forKey: Key.menuBarIconDarkBackground)
+            if !menuBarIconUsesMonochromeGlyph {
+                defaults.set(false, forKey: Key.menuBarIconFlashCue)
+                defaults.set(false, forKey: Key.menuBarIconFlashInMeeting)
+            }
+            NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
+        }
+    }
+
+    /// White glyph and/or dark backdrop — flash tints only look right on monochrome art.
+    static var menuBarIconUsesMonochromeGlyph: Bool {
+        menuBarIconWhite || menuBarIconDarkBackground
+    }
+
     /// Flash the white menu bar icon while the floating cue is visible (orange → red once started).
     static var menuBarIconFlashCue: Bool {
         get { defaults.bool(forKey: Key.menuBarIconFlashCue) }
         set {
-            defaults.set(newValue && menuBarIconWhite, forKey: Key.menuBarIconFlashCue)
+            defaults.set(newValue && menuBarIconUsesMonochromeGlyph, forKey: Key.menuBarIconFlashCue)
             NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
         }
     }
@@ -190,7 +209,7 @@ enum Prefs {
     static var menuBarIconFlashInMeeting: Bool {
         get { defaults.bool(forKey: Key.menuBarIconFlashInMeeting) }
         set {
-            defaults.set(newValue && menuBarIconWhite, forKey: Key.menuBarIconFlashInMeeting)
+            defaults.set(newValue && menuBarIconUsesMonochromeGlyph, forKey: Key.menuBarIconFlashInMeeting)
             NotificationCenter.default.post(name: .dayCueMenuBarIconChanged, object: nil)
         }
     }

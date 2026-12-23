@@ -94,8 +94,9 @@ Open **Preferences** from the menu footer or right-click the menubar icon. Setti
 | --- | --- |
 | Popover appearance | Native macOS |
 | White menu bar icon | on |
-| Flash icon with meeting cue | off (only when white icon is on) |
-| Pulse icon during meetings | off (yellow ↔ green when cue is closed; only when white icon is on) |
+| Dark menu-bar background | off (soft black capsule behind the glyph, like Repoes Sweep) |
+| Flash icon with meeting cue | off (when white icon or dark background is on) |
+| Pulse icon during meetings | off (yellow ↔ green when cue is closed; when white icon or dark background is on) |
 | Menubar icon | people + clock |
 | Floating cue | on, 5 minutes before start |
 | Meeting alert | on, at start, Hero, repeat 3× |
